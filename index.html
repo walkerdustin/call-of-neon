@@ -126,23 +126,26 @@
         </div>
       </div>
 
-      <!-- Bottom-Right: Authentic BO4 Compact Ammo & Weapon Silhouette Strip -->
+      <!-- Bottom-Right: Authentic BO4 Compact Ammo & Switchable Weapon Silhouette Strip -->
       <div id="hud-bottom-right">
         <div class="bo4-weapon-strip">
           <div class="bo4-ammo-mag" id="ammo-mag">30</div>
           <div class="bo4-ammo-meta">
-            <div class="bo4-weapon-name">M4A1</div>
+            <div class="bo4-weapon-name" id="hud-weapon-name">M4A1</div>
             <div class="bo4-mag-bars" id="bo4-mag-bars">
               <span class="mag-bar active"></span>
               <span class="mag-bar active"></span>
               <span class="mag-bar active"></span>
               <span class="mag-bar active"></span>
-              <span class="bo4-reserve-num" id="ammo-reserve">180</span>
+              <span class="bo4-reserve-num" id="ammo-reserve">120</span>
             </div>
           </div>
           <div class="bo4-weapon-sil">
-            <svg viewBox="0 0 96 32" width="76" height="26" fill="#d8dde2">
+            <svg id="sil-rifle" viewBox="0 0 96 32" width="76" height="26" fill="#d8dde2">
               <path d="M4 11h16v2h6v-3h26v2h10v-1h24v2H62v2h-8l-1 4h-8l-2 10h-5l1-10h-6l-2 8h-5l2-9H20l-2 4H4v-9zm28-4h12v3H32V7z" />
+            </svg>
+            <svg id="sil-pistol" viewBox="0 0 64 32" width="54" height="26" fill="#d8dde2" style="display:none">
+              <path d="M12 7h38v7H34l-1 4h-8l-3 11h-9l4-15h-5V7zm4 2v3h30V9H16z" />
             </svg>
           </div>
         </div>
@@ -161,7 +164,7 @@
         <div class="start-eyebrow">BLACK OPS SPECIALIST HQ // VERTICAL SLICE</div>
         <h1 class="start-title">CALL OF <span>NEON</span></h1>
         <p class="start-subtitle">
-          SECTOR 04 BREACH BAY &nbsp;&bull;&nbsp; M4A1 + EOTECH XPS2-1 &nbsp;&bull;&nbsp; TALON COMBAT DRONES
+          SECTOR 04 BREACH COMPLEX &nbsp;&bull;&nbsp; M4A1 + STRIFE-9 SIDEARM &nbsp;&bull;&nbsp; TACTICAL COVER &amp; RESUPPLY
         </p>
 
         <div class="loading-block" id="loading-block">
@@ -183,13 +186,13 @@
 
         <div class="start-controls-grid">
           <div><kbd>W A S D</kbd> Move</div>
-          <div><kbd>SHIFT</kbd> Sprint</div>
-          <div><kbd>MOUSE</kbd> Aim</div>
-          <div><kbd>LMB</kbd> Fire</div>
-          <div><kbd>RMB</kbd> Aim Down Sights</div>
+          <div><kbd>C / CTRL</kbd> Crouch Cover</div>
+          <div><kbd>1 / 2 / Q</kbd> M4A1 / Pistol</div>
+          <div><kbd>E</kbd> Restock Ammo</div>
+          <div><kbd>LMB / RMB</kbd> Fire / ADS</div>
           <div><kbd>R</kbd> Reload</div>
-          <div><kbd>F</kbd> Inspect</div>
-          <div><kbd>T</kbd> Replay 5s Intro</div>
+          <div><kbd>X</kbd> Stim Heal</div>
+          <div><kbd>T / F</kbd> Intro / Inspect</div>
         </div>
       </div>
     </div>

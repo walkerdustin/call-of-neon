@@ -4,6 +4,9 @@ const SFX_FILES = [
   'gunshot_01',
   'gunshot_02',
   'gunshot_03',
+  'pistol_shot_01',
+  'pistol_shot_02',
+  'ammo_restock',
   'shell_01',
   'shell_02',
   'ads_in',
@@ -136,6 +139,16 @@ export class AudioManager {
     setTimeout(() => {
       this.play(`shell_0${shellIdx}`, 0.24, 0.94 + Math.random() * 0.14);
     }, 340 + Math.random() * 140);
+  }
+
+  playPistolShot(): void {
+    const idx = (Math.floor(Math.random() * 2) + 1) as 1 | 2;
+    const rate = 0.96 + Math.random() * 0.08;
+    this.play(`pistol_shot_0${idx}`, 0.88, rate);
+    const shellIdx = (Math.floor(Math.random() * 2) + 1) as 1 | 2;
+    setTimeout(() => {
+      this.play(`shell_0${shellIdx}`, 0.22, 1.12 + Math.random() * 0.14);
+    }, 280 + Math.random() * 120);
   }
 
   playFootstep(sprinting: boolean): void {

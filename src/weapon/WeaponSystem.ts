@@ -4,14 +4,26 @@ import type { LoadedAssets } from '../engine/AssetLoader';
 import type { AudioManager } from '../engine/AudioManager';
 import { createHoloOpticMaterial } from '../shaders/HoloOpticMaterial';
 
+export type WeaponId = 'rifle' | 'pistol';
+
 export interface WeaponStateSnapshot {
+  weaponId: WeaponId;
+  weaponName: string;
   ammo: number;
   maxAmmo: number;
   reserve: number;
+  maxReserve: number;
   adsAmount: number;
   isReloading: boolean;
   isInspecting: boolean;
   spread: number;
+}
+
+interface WeaponAmmoPool {
+  ammo: number;
+  maxAmmo: number;
+  reserve: number;
+  maxReserve: number;
 }
 
 interface PooledBrassShell {
@@ -23,38 +35,65 @@ interface PooledBrassShell {
 }
 
 /**
- * AAA RIGGED 2K M4A1 + ANATOMICAL FINGERLESS GLOVED HANDS + 2K EOTECH XPS2-1 HOLOGRAPHIC SCOPE.
- * Drives built-in skeletal animations (`Draw`, `Fire`, `Reload`, `Reload_Empty`) via AnimationMixer,
- * layered with critically-damped walk/sprint/ADS/recoil springs and BO4 twin-port muzzle flame jets!
+ * Dual-Weapon AAA Viewmodel System:
+ *  - Primary ('rifle'): 2K Rigged M4A1 + 2K Fingerless Gloved Hands + Flush-Clamped 2K EOTech XPS2-1 Holo Scope
+ *    (All 56 bones baked across Draw / Fire / Reload / Reload_Empty / Holster -> ZERO disappearing hands!)
+ *  - Secondary ('pistol'): STRIFE-9 Tactical 9mm Sidearm + 2K Gloved Hand + Glowing 3-Dot Green Tritium Iron Sights,
+ *    reciprocating steel slide blowback, tactical reload, and crisp semi-auto punch!
  */
 export class WeaponSystem {
   readonly viewmodelScene = new THREE.Scene();
   readonly viewmodelCamera: THREE.PerspectiveCamera;
   readonly rig = new THREE.Group();
 
+  // Primary M4A1 Rig
+  private readonly m4Group = new THREE.Group();
   private readonly m4Root: THREE.Object3D;
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions: Record<string, THREE.AnimationAction> = {};
-
   private readonly eotechRoot: THREE.Object3D;
   private readonly holoMat: THREE.ShaderMaterial;
-  private readonly muzzleAnchor = new THREE.Object3D();
-  private readonly ejectAnchor = new THREE.Object3D();
+  private readonly rifleMuzzleAnchor = new THREE.Object3D();
+  private readonly rifleEjectAnchor = new THREE.Object3D();
+
+  // Secondary STRIFE-9 Pistol Rig
+  private readonly pistolGroup = new THREE.Group();
+  private readonly pistolRoot: THREE.Object3D;
+  private readonly pistolSlide: THREE.Object3D | null;
+  private readonly pistolSlideBaseZ: number;
+  private readonly pistolMag: THREE.Object3D | null;
+  private readonly pistolMagBasePos = new THREE.Vector3();
+  private readonly pistolMuzzleAnchor: THREE.Object3D;
+  private readonly pistolEjectAnchor: THREE.Object3D;
+  private pistolSlideKick = 0;
 
   readonly muzzleFlashMesh: THREE.Group;
+  private readonly pistolFlashMesh: THREE.Group;
   private readonly muzzleVmLight: THREE.PointLight;
   readonly muzzleWorldLight: THREE.PointLight;
 
-  // Computed mathematically at startup from `FPS_Camera_j_01` and EOTech `red_dot_low_Red_dot_0`!
-  private readonly hipPos = new THREE.Vector3(0.0, 0.0, 0.0);
-  private readonly hipRot = new THREE.Euler(0.0, 0.0, 0.0);
-  private readonly adsPos = new THREE.Vector3(0.0, 0.0, 0.0);
-  private readonly adsRot = new THREE.Euler(0.0, 0.0, 0.0);
+  // Mathematically computed Hipfire & ADS poses for both weapons
+  private readonly rifleHipPos = new THREE.Vector3(0.028, -0.015, -0.045);
+  private readonly rifleHipRot = new THREE.Euler(0, 0, 0);
+  private readonly rifleAdsPos = new THREE.Vector3();
+  private readonly rifleAdsRot = new THREE.Euler(0, 0, 0);
 
-  ammo = 30;
-  readonly maxAmmo = 30;
-  reserve = 180;
-  private readonly fireInterval = 60 / 740; // Crisp BO4 M4A1 / ICR-7 740 RPM!
+  private readonly pistolHipPos = new THREE.Vector3(0.115, -0.115, -0.255);
+  private readonly pistolHipRot = new THREE.Euler(0.02, 0.05, -0.02);
+  private readonly pistolAdsPos = new THREE.Vector3();
+  private readonly pistolAdsRot = new THREE.Euler(0, 0, 0);
+
+  activeWeapon: WeaponId = 'rifle';
+  private pendingWeapon: WeaponId | null = null;
+  private swapPhase: 'none' | 'down' | 'up' = 'none';
+  private swapTimer = 0;
+  private readonly swapHalfDuration = 0.17;
+
+  private readonly pools: Record<WeaponId, WeaponAmmoPool> = {
+    rifle: { ammo: 30, maxAmmo: 30, reserve: 120, maxReserve: 150 },
+    pistol: { ammo: 15, maxAmmo: 15, reserve: 60, maxReserve: 75 },
+  };
+
   private fireCooldown = 0;
   private burstShotCount = 0;
   private timeSinceLastShot = 10;
@@ -64,6 +103,7 @@ export class WeaponSystem {
   private wasAiming = false;
 
   private sprintAmount = 0;
+  private crouchAmount = 0;
   private walkBlend = 0;
   private walkPhase = 0;
   private swayX = 0;
@@ -80,6 +120,7 @@ export class WeaponSystem {
   private recoilRollVel = 0;
   private fovKick = 0;
   private flashTimer = 0;
+  private flashMaxDuration = 0.056;
 
   isReloading = false;
   private reloadTimer = 0;
@@ -88,7 +129,7 @@ export class WeaponSystem {
 
   isInspecting = false;
   private inspectTimer = 0;
-  private readonly inspectDuration = 3.2;
+  private readonly inspectDuration = 3.0;
 
   cutsceneMode = false;
   cutscenePosePos = new THREE.Vector3();
@@ -99,6 +140,16 @@ export class WeaponSystem {
   private shellCursor = 0;
   private readonly audio: AudioManager;
 
+  get ammo(): number {
+    return this.pools[this.activeWeapon].ammo;
+  }
+  get maxAmmo(): number {
+    return this.pools[this.activeWeapon].maxAmmo;
+  }
+  get reserve(): number {
+    return this.pools[this.activeWeapon].reserve;
+  }
+
   constructor(
     assets: LoadedAssets,
     audio: AudioManager,
@@ -108,14 +159,14 @@ export class WeaponSystem {
     this.viewmodelCamera = new THREE.PerspectiveCamera(
       54,
       window.innerWidth / window.innerHeight,
-      0.015,
+      0.012,
       12
     );
     this.viewmodelScene.environment = assets.weaponEnvMap;
-    this.viewmodelScene.environmentIntensity = 0.82;
+    this.viewmodelScene.environmentIntensity = 0.80;
 
     // Grounded 3-point military lighting matching Specialist HQ bay!
-    const vmKey = new THREE.DirectionalLight(0xf6f4ee, 2.0);
+    const vmKey = new THREE.DirectionalLight(0xf6f4ee, 1.9);
     vmKey.position.set(1.4, 2.6, 1.4);
     this.viewmodelScene.add(vmKey);
 
@@ -123,18 +174,21 @@ export class WeaponSystem {
     vmRimCool.position.set(-2.0, 1.3, -1.6);
     this.viewmodelScene.add(vmRimCool);
 
-    const vmWarmFill = new THREE.DirectionalLight(0xffcb90, 0.55);
+    const vmWarmFill = new THREE.DirectionalLight(0xffcb90, 0.52);
     vmWarmFill.position.set(1.6, -0.5, -1.0);
     this.viewmodelScene.add(vmWarmFill);
 
-    this.viewmodelScene.add(new THREE.HemisphereLight(0x788896, 0x221f1c, 0.68));
+    this.viewmodelScene.add(new THREE.HemisphereLight(0x788896, 0x221f1c, 0.65));
 
     this.viewmodelCamera.add(this.rig);
     this.viewmodelScene.add(this.viewmodelCamera);
 
-    // 1. Clone Skinned Animated 2K M4A1 + Fingerless Gloved Hands Rig!
+    this.rig.add(this.m4Group);
+    this.rig.add(this.pistolGroup);
+    this.pistolGroup.visible = false;
+
+    // ==================== 1. PRIMARY: 2K RIGGED M4A1 + GLOVED HANDS ====================
     this.m4Root = cloneSkinned(assets.models.m4Fps.scene);
-    // In m4_fps.glb, gun faces +Z in glTF Y-up space -> rotate Y by PI so muzzle points straight along -Z!
     this.m4Root.rotation.y = Math.PI;
     this.m4Root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
@@ -142,7 +196,6 @@ export class WeaponSystem {
           obj.visible = false;
           return;
         }
-        // Prevent frustum-culling flicker on animated skinned weapon meshes!
         obj.frustumCulled = false;
         const m = obj.material as THREE.MeshStandardMaterial;
         if (m) {
@@ -155,9 +208,8 @@ export class WeaponSystem {
         }
       }
     });
-    this.rig.add(this.m4Root);
+    this.m4Group.add(this.m4Root);
 
-    // 2. Setup AnimationMixer for built-in Sketchfab skeletal clips: Draw, Fire, Reload, Reload_Empty, Holster
     this.mixer = new THREE.AnimationMixer(this.m4Root);
     for (const clip of assets.models.m4Fps.animations) {
       const act = this.mixer.clipAction(clip);
@@ -165,14 +217,11 @@ export class WeaponSystem {
       act.clampWhenFinished = true;
       this.actions[clip.name] = act;
     }
-
-    // Put rig immediately into clean ready idle pose (end frame of Draw!) so we can measure exact bone/optic alignment!
     this.setIdlePoseImmediate();
 
-    // 3. Attach Real 2K EOTech XPS2-1 Holographic Scope directly onto the M4's `Main_j_049` weapon bone!
+    // Attach Real 2K EOTech XPS2-1 FLUSH-CLAMPED onto M4 Picatinny Rail (top rail Y = 5.079, EOTech minY = 0.0 -> Y = 4.96 clamps cleanly onto teeth with ZERO gap!)
     this.holoMat = createHoloOpticMaterial();
     this.eotechRoot = assets.models.eotech.scene.clone(true);
-
     const clearGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0x0d1c22,
       roughness: 0.04,
@@ -204,22 +253,20 @@ export class WeaponSystem {
 
     const mainBone = this.m4Root.getObjectByName('Main_j_049');
     if (mainBone) {
-      // Main_j_049 is in centimeter scale (rail centerline X = +0.34, top Picatinny rail Y = 6.205, barrel +Z!).
-      // In eotech.glb (glTF Y-up), optic stands along +Y and looks along -Z -> rotate Y by PI to face +Z forward!
-      this.eotechRoot.position.set(0.34, 6.12, 3.0);
+      // Rail centerline X = +0.34, top rail teeth Y = 5.079 -> Y = 4.95 seats mount clamp 1.3mm snugly OVER the Picatinny rail!
+      this.eotechRoot.position.set(0.34, 4.95, 2.8);
       this.eotechRoot.rotation.set(0.0, Math.PI, 0.0);
       this.eotechRoot.scale.setScalar(0.90);
       mainBone.add(this.eotechRoot);
 
-      // Exact Muzzle & Ejection anchors on Main_j_049 bone (cm space!)
-      this.muzzleAnchor.position.set(0.34, 3.55, 53.6);
-      mainBone.add(this.muzzleAnchor);
+      this.rifleMuzzleAnchor.position.set(0.34, 3.55, 53.6);
+      mainBone.add(this.rifleMuzzleAnchor);
 
-      this.ejectAnchor.position.set(-1.9, 4.1, 4.2);
-      mainBone.add(this.ejectAnchor);
+      this.rifleEjectAnchor.position.set(-1.9, 4.1, 4.2);
+      mainBone.add(this.rifleEjectAnchor);
     }
 
-    // 4. Re-center m4Root at FPS_Camera_j_01 so this.rig pivots cleanly around the hands/shoulder (NOT 1.55m below the floor!)
+    // Re-center m4Root at FPS_Camera_j_01 so this.rig pivots cleanly around hands/shoulder!
     this.rig.position.set(0, 0, 0);
     this.rig.rotation.set(0, 0, 0);
     this.m4Root.position.set(0, 0, 0);
@@ -230,45 +277,100 @@ export class WeaponSystem {
     if (camBone) {
       const camPos = new THREE.Vector3();
       camBone.getWorldPosition(camPos);
-      // Shift m4Root itself so FPS_Camera_j_01 sits at rig local (0, 0, 0)!
       this.m4Root.position.set(-camPos.x, -camPos.y, -camPos.z);
     } else {
       this.m4Root.position.set(0.0, -1.55, 0.0);
     }
 
-    // Now hipPos is a tiny clean offset around the camera origin -> sprint/recoil/sway/inspect pivot perfectly!
-    this.hipPos.set(0.028, -0.015, -0.045);
-
-    // Measure exact EOTech reticle pane center in idle pose so ADS aligns the red dot DEAD CENTER on crosshair!
-    this.rig.position.copy(this.hipPos);
+    // Compute exact EOTech ADS pose with the newly flush-clamped rail height!
+    this.rig.position.copy(this.rifleHipPos);
     this.rig.updateMatrixWorld(true);
     if (reticleMesh) {
       const rBox = new THREE.Box3().setFromObject(reticleMesh);
       const rCenter = new THREE.Vector3();
       rBox.getCenter(rCenter);
-      // Shift from hipPos so reticle window sits dead center at (0, 0, -0.215) — ideal compact BO4 Holo ADS framing!
-      this.adsPos.set(
-        this.hipPos.x - rCenter.x,
-        this.hipPos.y - rCenter.y,
-        this.hipPos.z + (-0.215 - rCenter.z)
+      this.rifleAdsPos.set(
+        this.rifleHipPos.x - rCenter.x,
+        this.rifleHipPos.y - rCenter.y,
+        this.rifleHipPos.z + (-0.215 - rCenter.z)
       );
     } else {
-      this.adsPos.copy(this.hipPos).add(new THREE.Vector3(-0.07, 0.05, 0.08));
+      this.rifleAdsPos.copy(this.rifleHipPos).add(new THREE.Vector3(-0.07, 0.05, 0.08));
     }
 
-    // 5. BO4 Twin-Port Horizontal Compensator Muzzle Flame Jets (matches 10b_firing_muzzle_flame.jpg!)
-    this.muzzleFlashMesh = this.buildTwinJetMuzzleFlash();
-    this.muzzleFlashMesh.visible = false;
-    this.muzzleAnchor.add(this.muzzleFlashMesh);
+    // ==================== 2. SECONDARY: STRIFE-9 TACTICAL PISTOL WITH 3-DOT TRITIUM IRON SIGHTS ====================
+    this.pistolRoot = assets.models.pistol.scene.clone(true);
+    this.pistolRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.frustumCulled = false;
+      const m = obj.material as THREE.MeshStandardMaterial;
+      if (!m) return;
+      const isSkin = m.name === 'Hand_D';
+      if (isSkin) {
+        m.envMapIntensity = 0.25;
+        m.color.setHex(0xdcc0aa);
+        m.roughness = 0.72;
+      } else if (m.name === 'PistolTritiumGreen') {
+        m.emissiveIntensity = 2.1; // Crisp razor-sharp glowing tritium pinpoints (zero bloom bleed!)
+      } else if (m.name === 'PistolSlideSteel' || m.name === 'PistolBarrelStainless') {
+        if (m.name === 'PistolSlideSteel') {
+          m.color.setHex(0x424852); // Rich brushed machined gunmetal so slide contours read crisply in ADS!
+          m.roughness = 0.34;
+        }
+        m.normalMap = assets.textures.metalPlate.normalMap;
+        m.normalScale = new THREE.Vector2(0.18, 0.18);
+        m.envMapIntensity = 1.35;
+      } else if (m.name === 'PistolStipple') {
+        m.normalMap = assets.textures.rubber.normalMap;
+        m.normalScale = new THREE.Vector2(0.55, 0.55);
+      }
+    });
+    this.pistolGroup.add(this.pistolRoot);
 
-    // Warm fiery orange bounce light right on the muzzle to light up the M4 top Picatinny rail & gloved hand!
+    this.pistolSlide = this.pistolRoot.getObjectByName('PistolSlide') ?? null;
+    this.pistolSlideBaseZ = this.pistolSlide ? this.pistolSlide.position.z : 0;
+
+    this.pistolMag = this.pistolRoot.getObjectByName('PistolMagazine') ?? null;
+    if (this.pistolMag) this.pistolMagBasePos.copy(this.pistolMag.position);
+
+    this.pistolMuzzleAnchor =
+      this.pistolRoot.getObjectByName('PistolMuzzleAnchor') ?? new THREE.Object3D();
+    this.pistolEjectAnchor =
+      this.pistolRoot.getObjectByName('PistolEjectAnchor') ?? new THREE.Object3D();
+
+    // Compute MATHEMATICALLY EXACT Iron-Sight ADS Pose from IronSightAnchor!
+    this.pistolGroup.visible = true;
+    this.rig.position.set(0, 0, 0);
+    this.rig.rotation.set(0, 0, 0);
+    this.rig.updateMatrixWorld(true);
+    const ironAnchor = this.pistolRoot.getObjectByName('IronSightAnchor');
+    if (ironAnchor) {
+      const sp = new THREE.Vector3();
+      ironAnchor.getWorldPosition(sp);
+      // Place 3-dot green tritium sight line dead center at ideal CoD pistol eye-relief (z = -0.275)!
+      this.pistolAdsPos.set(-sp.x, -sp.y, -0.275 - sp.z);
+    } else {
+      this.pistolAdsPos.set(0, -0.058, -0.22);
+    }
+    this.pistolGroup.visible = false;
+
+    // ==================== 3. MUZZLE FLASH & DYNAMIC LIGHTS (PERMANENTLY POOLED) ====================
+    this.muzzleFlashMesh = this.buildTwinJetMuzzleFlash(100);
+    this.muzzleFlashMesh.visible = false;
+    this.rifleMuzzleAnchor.add(this.muzzleFlashMesh);
+
+    this.pistolFlashMesh = this.buildTwinJetMuzzleFlash(0.45);
+    this.pistolFlashMesh.visible = false;
+    this.pistolMuzzleAnchor.add(this.pistolFlashMesh);
+
     this.muzzleVmLight = new THREE.PointLight(0xff8e2b, 0, 4.5, 1.8);
-    this.muzzleAnchor.add(this.muzzleVmLight);
+    this.viewmodelCamera.add(this.muzzleVmLight);
+    this.muzzleVmLight.position.set(0.05, -0.04, -0.65);
 
     this.muzzleWorldLight = new THREE.PointLight(0xff9434, 0, 14, 1.6);
     worldScene.add(this.muzzleWorldLight);
 
-    // 6. Pre-allocate 20 real 3D 5.56mm NATO brass shell casings (ZERO runtime allocation!)
+    // ==================== 4. PRE-ALLOCATED 3D BRASS SHELL CASINGS ====================
     const brassMat = new THREE.MeshStandardMaterial({
       color: 0xdcb04c,
       metalness: 0.94,
@@ -276,7 +378,6 @@ export class WeaponSystem {
     });
     for (let i = 0; i < 20; i++) {
       const shell = assets.models.brassShell.scene.clone(true);
-      // Real 5.56x45mm NATO brass casing (~9.5mm wide x 45mm long; raw GLB is 1.46 x 1.46 x 2.53)
       shell.scale.set(0.0044, 0.0044, 0.0092);
       shell.traverse((o) => {
         if (o instanceof THREE.Mesh) o.material = brassMat;
@@ -293,10 +394,9 @@ export class WeaponSystem {
     }
   }
 
-  private buildTwinJetMuzzleFlash(): THREE.Group {
+  private buildTwinJetMuzzleFlash(baseScale: number): THREE.Group {
     const grp = new THREE.Group();
-    // Note: muzzleAnchor is inside Main_j_049 centimeter space -> scale 100 maps meters to cm!
-    grp.scale.setScalar(100);
+    grp.scale.setScalar(baseScale);
 
     const makeFlameTex = () => {
       const c = document.createElement('canvas');
@@ -304,7 +404,6 @@ export class WeaponSystem {
       c.height = 128;
       const ctx = c.getContext('2d')!;
       ctx.clearRect(0, 0, 256, 128);
-      // Tapered organic compensator flame jet (fades smoothly to 0.0 well inside border -> ZERO rectangular edges!)
       ctx.save();
       ctx.translate(128, 64);
       ctx.scale(1.0, 0.44);
@@ -324,14 +423,13 @@ export class WeaponSystem {
 
     const flameMat = new THREE.MeshBasicMaterial({
       map: makeFlameTex(),
-      color: new THREE.Color(1.72, 1.04, 0.44), // Fiery BO4 orange glow without blinding the optic!
+      color: new THREE.Color(1.72, 1.04, 0.44),
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
 
-    // Twin horizontal compensator jets (Left & Right — signature Black Ops 4 look, sleek & unobstructed!)
     const horizJets = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.14), flameMat);
     horizJets.position.set(0, 0.0, 0.04);
     grp.add(horizJets);
@@ -341,7 +439,6 @@ export class WeaponSystem {
     horizJetsTop.position.set(0, 0.0, 0.04);
     grp.add(horizJetsTop);
 
-    // Subtle forward muzzle jet cone
     const fwdPlane1 = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.11), flameMat);
     fwdPlane1.rotation.y = Math.PI / 2;
     fwdPlane1.position.set(0, 0.0, 0.11);
@@ -368,6 +465,7 @@ export class WeaponSystem {
   }
 
   playDrawAnimation(speed = 1.0): void {
+    this.setActiveWeaponImmediate('rifle');
     this.mixer.stopAllAction();
     const draw = this.actions['Draw'];
     if (draw) {
@@ -377,8 +475,40 @@ export class WeaponSystem {
     }
   }
 
+  setActiveWeaponImmediate(id: WeaponId): void {
+    this.activeWeapon = id;
+    this.pendingWeapon = null;
+    this.swapPhase = 'none';
+    this.isReloading = false;
+    this.isInspecting = false;
+    this.m4Group.visible = id === 'rifle';
+    this.pistolGroup.visible = id === 'pistol';
+    if (id === 'rifle') this.setIdlePoseImmediate();
+    if (this.pistolMag) this.pistolMag.position.copy(this.pistolMagBasePos);
+  }
+
+  switchWeapon(target: WeaponId): void {
+    if (this.cutsceneMode) return;
+    if (target === this.activeWeapon && this.swapPhase === 'none') return;
+    if (this.pendingWeapon === target) return;
+
+    this.isReloading = false;
+    this.isInspecting = false;
+    if (this.pistolMag) this.pistolMag.position.copy(this.pistolMagBasePos);
+    this.pendingWeapon = target;
+    this.swapPhase = 'down';
+    this.swapTimer = 0;
+    this.audio.play('ads_out', 0.6, 0.94);
+  }
+
+  toggleWeapon(): void {
+    this.switchWeapon(this.activeWeapon === 'rifle' ? 'pistol' : 'rifle');
+  }
+
   getHipPose(): { pos: THREE.Vector3; rot: THREE.Euler } {
-    return { pos: this.hipPos.clone(), rot: this.hipRot.clone() };
+    return this.activeWeapon === 'rifle'
+      ? { pos: this.rifleHipPos.clone(), rot: this.rifleHipRot.clone() }
+      : { pos: this.pistolHipPos.clone(), rot: this.pistolHipRot.clone() };
   }
 
   setAspect(aspect: number): void {
@@ -387,42 +517,95 @@ export class WeaponSystem {
   }
 
   addLookSway(dx: number, dy: number): void {
-    const scale = THREE.MathUtils.lerp(1.0, 0.18, this.adsAmount);
+    const scale = THREE.MathUtils.lerp(1.0, 0.16, this.adsAmount);
     this.swayX = THREE.MathUtils.clamp(this.swayX - dx * 0.00020 * scale, -0.032, 0.032);
     this.swayY = THREE.MathUtils.clamp(this.swayY + dy * 0.00016 * scale, -0.024, 0.024);
   }
 
   startReload(): void {
-    if (this.isReloading || this.ammo >= this.maxAmmo || this.reserve <= 0 || this.cutsceneMode) return;
+    const pool = this.pools[this.activeWeapon];
+    if (
+      this.isReloading ||
+      this.swapPhase !== 'none' ||
+      pool.ammo >= pool.maxAmmo ||
+      pool.reserve <= 0 ||
+      this.cutsceneMode
+    ) {
+      return;
+    }
     this.isReloading = true;
     this.isInspecting = false;
     this.reloadTimer = 0;
     this.reloadStage = 0;
 
-    const clipName = this.ammo === 0 && this.actions['Reload_Empty'] ? 'Reload_Empty' : 'Reload';
-    const act = this.actions[clipName];
-    if (act) {
-      this.mixer.stopAllAction();
-      act.reset();
-      act.setEffectiveTimeScale(1.55);
-      act.play();
-      this.reloadDuration = act.getClip().duration / 1.55;
+    if (this.activeWeapon === 'rifle') {
+      const clipName = pool.ammo === 0 && this.actions['Reload_Empty'] ? 'Reload_Empty' : 'Reload';
+      const act = this.actions[clipName];
+      if (act) {
+        this.mixer.stopAllAction();
+        act.reset();
+        act.setEffectiveTimeScale(1.55);
+        act.play();
+        this.reloadDuration = act.getClip().duration / 1.55;
+      } else {
+        this.reloadDuration = 2.0;
+      }
     } else {
-      this.reloadDuration = 2.0;
+      // Crisp 1.45s tactical pistol reload!
+      this.reloadDuration = 1.45;
     }
   }
 
   triggerInspect(): void {
-    if (this.isReloading || this.isInspecting || this.cutsceneMode || this.adsAmount > 0.2) return;
+    if (this.isReloading || this.isInspecting || this.swapPhase !== 'none' || this.cutsceneMode || this.adsAmount > 0.2) {
+      return;
+    }
     this.isInspecting = true;
     this.inspectTimer = 0;
     this.audio.play('ads_in', 0.5, 0.92);
   }
 
   refillAmmo(): void {
-    this.ammo = this.maxAmmo;
-    this.reserve = 180;
+    this.pools.rifle.ammo = this.pools.rifle.maxAmmo;
+    this.pools.rifle.reserve = 120;
+    this.pools.pistol.ammo = this.pools.pistol.maxAmmo;
+    this.pools.pistol.reserve = 60;
     this.isReloading = false;
+  }
+
+  /** Called when player interacts with the Tactical Munitions / Ammo Resupply Station (`E`)! */
+  restockAllAmmo(): boolean {
+    const needsRifle =
+      this.pools.rifle.reserve < this.pools.rifle.maxReserve ||
+      this.pools.rifle.ammo < this.pools.rifle.maxAmmo;
+    const needsPistol =
+      this.pools.pistol.reserve < this.pools.pistol.maxReserve ||
+      this.pools.pistol.ammo < this.pools.pistol.maxAmmo;
+    if (!needsRifle && !needsPistol) return false;
+
+    this.pools.rifle.reserve = this.pools.rifle.maxReserve;
+    this.pools.pistol.reserve = this.pools.pistol.maxReserve;
+    if (this.pools.rifle.ammo === 0) this.pools.rifle.ammo = this.pools.rifle.maxAmmo;
+    if (this.pools.pistol.ammo === 0) this.pools.pistol.ammo = this.pools.pistol.maxAmmo;
+    this.audio.play('ammo_restock', 0.92, 1.0);
+    return true;
+  }
+
+  needsAmmoRestock(): boolean {
+    return (
+      this.pools.rifle.reserve < this.pools.rifle.maxReserve ||
+      this.pools.pistol.reserve < this.pools.pistol.maxReserve
+    );
+  }
+
+  isFullAuto(): boolean {
+    return this.activeWeapon === 'rifle';
+  }
+
+  getDamageProfile(): { body: number; crit: number } {
+    return this.activeWeapon === 'rifle'
+      ? { body: 28, crit: 52 }
+      : { body: 34, crit: 64 };
   }
 
   tryFire(worldCamera: THREE.PerspectiveCamera): {
@@ -431,65 +614,99 @@ export class WeaponSystem {
     rollPunch: number;
     muzzleWorld: THREE.Vector3;
   } | null {
-    if (this.cutsceneMode || this.isReloading || this.fireCooldown > 0) return null;
-    if (this.ammo <= 0) {
-      this.startReload();
+    if (this.cutsceneMode || this.isReloading || this.swapPhase !== 'none' || this.fireCooldown > 0) {
+      return null;
+    }
+    const pool = this.pools[this.activeWeapon];
+    if (pool.ammo <= 0) {
+      if (pool.reserve > 0) this.startReload();
+      else this.audio.play('ads_out', 0.45, 1.45); // dry-fire click!
       return null;
     }
 
     this.isInspecting = false;
-    this.ammo--;
-    this.fireCooldown = this.fireInterval;
+    pool.ammo--;
+    const isRifle = this.activeWeapon === 'rifle';
+    this.fireCooldown = isRifle ? 60 / 740 : 60 / 430;
     this.timeSinceLastShot = 0;
     this.burstShotCount = Math.min(18, this.burstShotCount + 1);
 
-    // Play real skeletal `Fire` clip (bolt reciprocation + trigger pull + gloved grip kick!)
-    const fireAct = this.actions['Fire'];
-    if (fireAct) {
-      fireAct.reset();
-      fireAct.setEffectiveTimeScale(2.6);
-      fireAct.play();
+    if (isRifle) {
+      // Stop any clamped Draw action cleanly so our newly 56-bone-baked Fire clip NEVER drops or conflicts with hands!
+      const fireAct = this.actions['Fire'];
+      if (fireAct) {
+        this.mixer.stopAllAction();
+        fireAct.reset();
+        fireAct.setEffectiveTimeScale(2.8);
+        fireAct.play();
+      }
+      this.audio.playGunshot();
+    } else {
+      // Snap steel pistol slide sharply backward!
+      this.pistolSlideKick = 1.0;
+      this.audio.playPistolShot();
     }
 
-    // Heavy multi-axis Modern Warfare / Black Ops 4 recoil punch!
-    const adsDamp = THREE.MathUtils.lerp(1.0, 0.58, this.adsAmount);
+    const adsDamp = THREE.MathUtils.lerp(1.0, isRifle ? 0.58 : 0.64, this.adsAmount);
     const dirSign = Math.random() < 0.5 ? -1 : 1;
 
-    this.recoilZVel += (1.15 + Math.random() * 0.25) * adsDamp;
-    this.recoilPitchVel += (2.1 + Math.random() * 0.5) * adsDamp;
-    this.recoilYawVel += (Math.random() - 0.45) * 0.85 * adsDamp;
-    this.recoilRollVel += dirSign * (1.45 + Math.random() * 0.65) * adsDamp;
-    this.fovKick = Math.min(2.4, this.fovKick + 1.05);
+    if (isRifle) {
+      this.recoilZVel += (1.15 + Math.random() * 0.25) * adsDamp;
+      this.recoilPitchVel += (2.1 + Math.random() * 0.5) * adsDamp;
+      this.recoilYawVel += (Math.random() - 0.45) * 0.85 * adsDamp;
+      this.recoilRollVel += dirSign * (1.45 + Math.random() * 0.65) * adsDamp;
+      this.fovKick = Math.min(2.4, this.fovKick + 1.05);
+    } else {
+      // Snappy wrist-flip pistol recoil!
+      this.recoilZVel += (0.85 + Math.random() * 0.2) * adsDamp;
+      this.recoilPitchVel += (2.8 + Math.random() * 0.55) * adsDamp;
+      this.recoilYawVel += (Math.random() - 0.5) * 0.65 * adsDamp;
+      this.recoilRollVel += dirSign * (1.1 + Math.random() * 0.45) * adsDamp;
+      this.fovKick = Math.min(1.6, this.fovKick + 0.72);
+    }
 
-    // Twin-port fiery compensator muzzle flame!
-    this.flashTimer = 0.056;
-    this.muzzleFlashMesh.visible = true;
-    this.muzzleFlashMesh.rotation.z = (Math.random() - 0.5) * 0.22;
-    const s = 54 + Math.random() * 20; // Sleek ~22cm BO4 twin-port flame (never blinds ADS sight!)
-    this.muzzleFlashMesh.scale.set(s, s, s);
-    this.muzzleVmLight.intensity = 7.5;
+    // Muzzle flash + warm orange rail lighting
+    this.flashMaxDuration = isRifle ? 0.056 : 0.048;
+    this.flashTimer = this.flashMaxDuration;
+    if (isRifle) {
+      this.muzzleFlashMesh.visible = true;
+      this.pistolFlashMesh.visible = false;
+      this.muzzleFlashMesh.rotation.z = (Math.random() - 0.5) * 0.22;
+      const s = 54 + Math.random() * 20;
+      this.muzzleFlashMesh.scale.set(s, s, s);
+      this.muzzleVmLight.intensity = 7.5;
+    } else {
+      this.pistolFlashMesh.visible = true;
+      this.muzzleFlashMesh.visible = false;
+      this.pistolFlashMesh.rotation.z = (Math.random() - 0.5) * 0.35;
+      const s = 0.38 + Math.random() * 0.14;
+      this.pistolFlashMesh.scale.set(s, s, s);
+      this.muzzleVmLight.intensity = 6.0;
+    }
 
-    // Eject pooled 3D brass shell casing
-    this.spawnBrassShell();
-    this.audio.playGunshot();
+    this.spawnBrassShell(isRifle);
 
     const muzzleWorld = new THREE.Vector3(
-      THREE.MathUtils.lerp(0.14, 0.0, this.adsAmount),
-      THREE.MathUtils.lerp(-0.10, -0.055, this.adsAmount),
-      -0.84
+      THREE.MathUtils.lerp(isRifle ? 0.14 : 0.11, 0.0, this.adsAmount),
+      THREE.MathUtils.lerp(isRifle ? -0.10 : -0.09, -0.045, this.adsAmount),
+      isRifle ? -0.84 : -0.48
     );
     muzzleWorld.applyQuaternion(worldCamera.quaternion).add(worldCamera.position);
     this.muzzleWorldLight.position.copy(muzzleWorld);
-    this.muzzleWorldLight.intensity = 22;
+    this.muzzleWorldLight.intensity = isRifle ? 20 : 15;
 
     const climbRamp = 1.0 + Math.min(0.42, this.burstShotCount * 0.042);
-    const pitchClimb = (0.020 + Math.random() * 0.007) * THREE.MathUtils.lerp(1.0, 0.66, this.adsAmount) * climbRamp;
-    const yawDrift = (Math.random() - 0.47) * 0.014 * THREE.MathUtils.lerp(1.0, 0.56, this.adsAmount);
-    const rollPunch = dirSign * (0.013 + Math.random() * 0.007);
+    const pitchClimb =
+      (isRifle ? 0.020 : 0.025) *
+      THREE.MathUtils.lerp(1.0, 0.64, this.adsAmount) *
+      climbRamp;
+    const yawDrift = (Math.random() - 0.47) * 0.013 * THREE.MathUtils.lerp(1.0, 0.54, this.adsAmount);
+    const rollPunch = dirSign * (0.012 + Math.random() * 0.006);
 
-    if (this.ammo === 0 && this.reserve > 0) {
+    if (pool.ammo === 0 && pool.reserve > 0) {
       setTimeout(() => {
-        if (this.ammo === 0 && !this.isReloading && !this.cutsceneMode) {
+        const pNow = this.pools[this.activeWeapon];
+        if (pNow.ammo === 0 && pNow.reserve > 0 && !this.isReloading && !this.cutsceneMode) {
           this.startReload();
         }
       }, 220);
@@ -498,21 +715,27 @@ export class WeaponSystem {
     return { pitchClimb, yawDrift, rollPunch, muzzleWorld };
   }
 
-  private spawnBrassShell(): void {
+  private spawnBrassShell(isRifle: boolean): void {
     const slot = this.shells[this.shellCursor];
     this.shellCursor = (this.shellCursor + 1) % this.shells.length;
 
+    const anchor = isRifle ? this.rifleEjectAnchor : this.pistolEjectAnchor;
     const wp = new THREE.Vector3();
-    this.ejectAnchor.getWorldPosition(wp);
+    anchor.getWorldPosition(wp);
     this.viewmodelCamera.worldToLocal(wp);
 
     slot.active = true;
     slot.life = 0.45;
     slot.mesh.position.copy(wp);
+    slot.mesh.scale.set(
+      isRifle ? 0.0044 : 0.0038,
+      isRifle ? 0.0044 : 0.0038,
+      isRifle ? 0.0092 : 0.0062
+    );
     slot.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
     slot.mesh.visible = true;
     slot.vel.set(
-      1.15 + Math.random() * 0.35,
+      1.10 + Math.random() * 0.35,
       0.55 + Math.random() * 0.25,
       0.16 + Math.random() * 0.22
     );
@@ -526,6 +749,7 @@ export class WeaponSystem {
     opts: {
       aiming: boolean;
       sprinting: boolean;
+      crouching: boolean;
       moveSpeedRatio: number;
       grounded: boolean;
       walkPhase: number;
@@ -535,33 +759,79 @@ export class WeaponSystem {
     this.timeSinceLastShot += dt;
     if (this.timeSinceLastShot > 0.22) this.burstShotCount = 0;
 
-    // Advance real skeletal animations!
-    this.mixer.update(dt);
+    // Advance M4 skeletal animations!
+    if (this.activeWeapon === 'rifle') {
+      this.mixer.update(dt);
+    }
+
+    // Reciprocate STRIFE-9 steel slide cleanly on shot (or hold locked-back when empty!)
+    this.pistolSlideKick = Math.max(0, this.pistolSlideKick - dt * 13.5);
+    if (this.pistolSlide) {
+      const emptyLock = this.pools.pistol.ammo === 0 && !this.isReloading ? 0.85 : 0;
+      const slideBack = Math.max(this.pistolSlideKick, emptyLock);
+      this.pistolSlide.position.z = this.pistolSlideBaseZ + slideBack * 0.032;
+    }
+
+    // Handle smooth weapon swap down -> switch -> up!
+    let swapDropY = 0;
+    let swapPitch = 0;
+    if (this.swapPhase !== 'none') {
+      this.swapTimer += dt;
+      const p = Math.min(1, this.swapTimer / this.swapHalfDuration);
+      if (this.swapPhase === 'down') {
+        const ease = p * p;
+        swapDropY = -0.26 * ease;
+        swapPitch = -0.55 * ease;
+        if (p >= 1 && this.pendingWeapon) {
+          this.activeWeapon = this.pendingWeapon;
+          this.pendingWeapon = null;
+          this.m4Group.visible = this.activeWeapon === 'rifle';
+          this.pistolGroup.visible = this.activeWeapon === 'pistol';
+          if (this.activeWeapon === 'rifle') this.setIdlePoseImmediate();
+          this.swapPhase = 'up';
+          this.swapTimer = 0;
+          this.audio.play('ads_in', 0.62, this.activeWeapon === 'pistol' ? 1.15 : 0.92);
+        }
+      } else {
+        const ease = 1 - Math.pow(1 - p, 3);
+        swapDropY = -0.26 * (1 - ease);
+        swapPitch = -0.55 * (1 - ease);
+        if (p >= 1) {
+          this.swapPhase = 'none';
+        }
+      }
+    }
 
     this.viewmodelCamera.quaternion.copy(worldCamera.quaternion);
     this.viewmodelCamera.position.set(0, 0, 0);
 
-    const wantAds = !this.cutsceneMode && !this.isReloading && !this.isInspecting && opts.aiming;
+    const wantAds =
+      !this.cutsceneMode && !this.isReloading && !this.isInspecting && this.swapPhase === 'none' && opts.aiming;
     if (wantAds !== this.wasAiming) {
-      this.audio.play(wantAds ? 'ads_in' : 'ads_out', 0.44, 0.96 + Math.random() * 0.08);
+      this.audio.play(wantAds ? 'ads_in' : 'ads_out', 0.44, this.activeWeapon === 'pistol' ? 1.12 : 0.96);
       this.wasAiming = wantAds;
     }
 
+    const adsStiff = this.activeWeapon === 'pistol' ? 560 : 440;
+    const adsDamp = this.activeWeapon === 'pistol' ? 46 : 40;
     const adsTarget = wantAds ? 1 : 0;
-    this.adsVel += ((adsTarget - this.adsAmount) * 440 - this.adsVel * 40) * dt;
+    this.adsVel += ((adsTarget - this.adsAmount) * adsStiff - this.adsVel * adsDamp) * dt;
     this.adsAmount = THREE.MathUtils.clamp(this.adsAmount + this.adsVel * dt, 0, 1);
 
-    const sprintTarget = !this.cutsceneMode && opts.sprinting && !wantAds && !this.isReloading ? 1 : 0;
+    const sprintTarget =
+      !this.cutsceneMode && opts.sprinting && !wantAds && !this.isReloading && !opts.crouching ? 1 : 0;
     this.sprintAmount = THREE.MathUtils.lerp(this.sprintAmount, sprintTarget, Math.min(1, dt * 10));
+    this.crouchAmount = THREE.MathUtils.lerp(this.crouchAmount, opts.crouching ? 1 : 0, Math.min(1, dt * 11));
 
     this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, Math.min(1, dt * 18));
     if (!this.cutsceneMode) {
+      const adsFov = this.activeWeapon === 'rifle' ? 54 : 62;
       const targetWorldFov =
-        THREE.MathUtils.lerp(76, 54, this.adsAmount) + this.sprintAmount * 4.5 - this.fovKick;
+        THREE.MathUtils.lerp(76, adsFov, this.adsAmount) + this.sprintAmount * 4.5 - this.fovKick;
       worldCamera.fov = THREE.MathUtils.lerp(worldCamera.fov, targetWorldFov, Math.min(1, dt * 18));
       worldCamera.updateProjectionMatrix();
     }
-    const targetVmFov = THREE.MathUtils.lerp(54, 44, this.adsAmount);
+    const targetVmFov = THREE.MathUtils.lerp(54, this.activeWeapon === 'rifle' ? 44 : 48, this.adsAmount);
     this.viewmodelCamera.fov = THREE.MathUtils.lerp(this.viewmodelCamera.fov, targetVmFov, Math.min(1, dt * 18));
     this.viewmodelCamera.updateProjectionMatrix();
 
@@ -574,7 +844,7 @@ export class WeaponSystem {
     this.recoilZ = THREE.MathUtils.clamp(this.recoilZ + this.recoilZVel * dt, -0.02, 0.13);
 
     this.recoilPitchVel += (-this.recoilPitch * 235 - this.recoilPitchVel * 19) * dt;
-    this.recoilPitch = THREE.MathUtils.clamp(this.recoilPitch + this.recoilPitchVel * dt, -0.06, 0.30);
+    this.recoilPitch = THREE.MathUtils.clamp(this.recoilPitch + this.recoilPitchVel * dt, -0.06, 0.34);
 
     this.recoilYawVel += (-this.recoilYaw * 240 - this.recoilYawVel * 20) * dt;
     this.recoilYaw += this.recoilYawVel * dt;
@@ -586,12 +856,13 @@ export class WeaponSystem {
       this.flashTimer -= dt;
       if (this.flashTimer <= 0) {
         this.muzzleFlashMesh.visible = false;
+        this.pistolFlashMesh.visible = false;
         this.muzzleVmLight.intensity = 0;
         this.muzzleWorldLight.intensity = 0;
       } else {
-        const f = this.flashTimer / 0.056;
-        this.muzzleVmLight.intensity = 7.5 * f;
-        this.muzzleWorldLight.intensity = 20 * f;
+        const f = this.flashTimer / this.flashMaxDuration;
+        this.muzzleVmLight.intensity = (this.activeWeapon === 'rifle' ? 7.5 : 6.0) * f;
+        this.muzzleWorldLight.intensity = (this.activeWeapon === 'rifle' ? 20 : 15) * f;
       }
     }
 
@@ -606,37 +877,63 @@ export class WeaponSystem {
     this.walkPhase = opts.walkPhase;
     const bobScale = THREE.MathUtils.lerp(1.0, 0.10, this.adsAmount) * this.walkBlend;
     const sprintMult = 1.0 + this.sprintAmount * 0.65;
-    const bobX = Math.cos(this.walkPhase) * 0.015 * bobScale * sprintMult;
-    const bobY = Math.abs(Math.sin(this.walkPhase)) * -0.015 * bobScale * sprintMult;
-    const bobRoll = Math.cos(this.walkPhase) * 0.022 * bobScale * sprintMult;
+    const bobX = Math.cos(this.walkPhase) * 0.014 * bobScale * sprintMult;
+    const bobY = Math.abs(Math.sin(this.walkPhase)) * -0.014 * bobScale * sprintMult;
+    const bobRoll = Math.cos(this.walkPhase) * 0.020 * bobScale * sprintMult;
 
-    const breathScale = THREE.MathUtils.lerp(1.0, 0.16, this.adsAmount);
-    const breathY = Math.sin(time * 1.9) * 0.0024 * breathScale;
-    const breathX = Math.cos(time * 0.95) * 0.0014 * breathScale;
+    const breathScale = THREE.MathUtils.lerp(1.0, 0.15, this.adsAmount);
+    const breathY = Math.sin(time * 1.9) * 0.0022 * breathScale;
+    const breathX = Math.cos(time * 0.95) * 0.0012 * breathScale;
 
-    // Reload Foley timing synced to real skeletal Reload / Reload_Empty clips!
+    // Reload Foley & Pistol procedural tactical mag swap
+    let pistolReloadPos = new THREE.Vector3();
+    let pistolReloadRot = new THREE.Euler();
     if (this.isReloading) {
       this.reloadTimer += dt;
       const p = Math.min(1, this.reloadTimer / this.reloadDuration);
       if (p > 0.15 && this.reloadStage === 0) {
         this.reloadStage = 1;
-        this.audio.play('mag_out', 0.82);
+        this.audio.play('mag_out', 0.82, this.activeWeapon === 'pistol' ? 1.18 : 1.0);
       }
       if (p > 0.56 && this.reloadStage === 1) {
         this.reloadStage = 2;
-        this.audio.play('mag_in', 0.86);
+        this.audio.play('mag_in', 0.86, this.activeWeapon === 'pistol' ? 1.18 : 1.0);
       }
       if (p > 0.78 && this.reloadStage === 2) {
         this.reloadStage = 3;
-        this.audio.play('bolt_rack', 0.84);
+        this.audio.play('bolt_rack', 0.84, this.activeWeapon === 'pistol' ? 1.22 : 1.0);
+        if (this.activeWeapon === 'pistol') this.pistolSlideKick = 0.75;
       }
+
+      if (this.activeWeapon === 'pistol') {
+        const tiltEnv = Math.sin(Math.min(1, p * 4.5) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - p) * 4.5) * Math.PI * 0.5);
+        pistolReloadPos.set(-0.04 * tiltEnv, -0.025 * tiltEnv, 0.02 * tiltEnv);
+        pistolReloadRot.set(0.35 * tiltEnv, -0.18 * tiltEnv, 0.42 * tiltEnv);
+        if (this.pistolMag) {
+          let magDrop = 0;
+          if (p > 0.14 && p < 0.58) {
+            magDrop = Math.sin(((p - 0.14) / 0.44) * Math.PI) * 0.18;
+          }
+          this.pistolMag.position.set(
+            this.pistolMagBasePos.x,
+            this.pistolMagBasePos.y - magDrop,
+            this.pistolMagBasePos.z + magDrop * 0.3
+          );
+        }
+      }
+
       if (p >= 1) {
-        const needed = this.maxAmmo - this.ammo;
-        const taken = Math.min(needed, this.reserve);
-        this.ammo += taken;
-        this.reserve -= taken;
+        const pool = this.pools[this.activeWeapon];
+        const needed = pool.maxAmmo - pool.ammo;
+        const taken = Math.min(needed, pool.reserve);
+        pool.ammo += taken;
+        pool.reserve -= taken;
         this.isReloading = false;
-        this.setIdlePoseImmediate();
+        if (this.activeWeapon === 'rifle') {
+          this.setIdlePoseImmediate();
+        } else if (this.pistolMag) {
+          this.pistolMag.position.copy(this.pistolMagBasePos);
+        }
       }
     }
 
@@ -644,18 +941,28 @@ export class WeaponSystem {
       this.rig.position.copy(this.cutscenePosePos);
       this.rig.rotation.copy(this.cutscenePoseRot);
     } else {
-      const pos = this.hipPos.clone().lerp(this.adsPos, this.adsAmount);
-      const rotX = THREE.MathUtils.lerp(this.hipRot.x, this.adsRot.x, this.adsAmount);
-      const rotY = THREE.MathUtils.lerp(this.hipRot.y, this.adsRot.y, this.adsAmount);
-      const rotZ = THREE.MathUtils.lerp(this.hipRot.z, this.adsRot.z, this.adsAmount);
+      const hipP = this.activeWeapon === 'rifle' ? this.rifleHipPos : this.pistolHipPos;
+      const hipR = this.activeWeapon === 'rifle' ? this.rifleHipRot : this.pistolHipRot;
+      const adsP = this.activeWeapon === 'rifle' ? this.rifleAdsPos : this.pistolAdsPos;
+      const adsR = this.activeWeapon === 'rifle' ? this.rifleAdsRot : this.pistolAdsRot;
 
-      // Authentic BO4 sprint drop across lower-left (`09_sprint_running.jpg` & `4k_03_sprinting.png`!)
-      pos.x += this.sprintAmount * -0.055;
-      pos.y += this.sprintAmount * -0.068;
+      const pos = hipP.clone().lerp(adsP, this.adsAmount);
+      const rotX = THREE.MathUtils.lerp(hipR.x, adsR.x, this.adsAmount);
+      const rotY = THREE.MathUtils.lerp(hipR.y, adsR.y, this.adsAmount);
+      const rotZ = THREE.MathUtils.lerp(hipR.z, adsR.z, this.adsAmount);
+
+      // Authentic BO4 sprint drop
+      pos.x += this.sprintAmount * -0.05;
+      pos.y += this.sprintAmount * -0.062;
       pos.z += this.sprintAmount * 0.025;
       const sprintPitch = this.sprintAmount * -0.22;
-      const sprintYaw = this.sprintAmount * 0.42;
-      const sprintRoll = this.sprintAmount * 0.22;
+      const sprintYaw = this.sprintAmount * 0.40;
+      const sprintRoll = this.sprintAmount * 0.20;
+
+      // Subtle tactical cant when crouching behind cover (un-canted in ADS!)
+      const crouchHip = this.crouchAmount * (1 - this.adsAmount);
+      const crouchRoll = crouchHip * 0.09;
+      pos.y -= crouchHip * 0.012;
 
       let inspPos = new THREE.Vector3();
       let inspRot = new THREE.Euler();
@@ -669,21 +976,21 @@ export class WeaponSystem {
             Math.sin(Math.min(1, p * 4.5) * Math.PI * 0.5) *
             Math.sin(Math.min(1, (1 - p) * 4.5) * Math.PI * 0.5);
           const tiltWave = Math.sin(p * Math.PI * 2.0);
-          inspPos.set(-0.085 * env, 0.025 * env, 0.04 * env);
-          inspRot.set(0.08 * env, (0.48 + tiltWave * 0.22) * env, (-0.24 + tiltWave * 0.30) * env);
+          inspPos.set(-0.075 * env, 0.022 * env, 0.035 * env);
+          inspRot.set(0.08 * env, (0.46 + tiltWave * 0.22) * env, (-0.22 + tiltWave * 0.28) * env);
         }
       }
 
       this.rig.position.set(
-        pos.x + bobX + breathX + this.swayX + inspPos.x,
-        pos.y + bobY + breathY + this.swayY + this.recoilPitch * 0.014 + inspPos.y,
-        pos.z + this.recoilZ * 0.42 + inspPos.z
+        pos.x + bobX + breathX + this.swayX + inspPos.x + pistolReloadPos.x,
+        pos.y + bobY + breathY + this.swayY + this.recoilPitch * 0.014 + inspPos.y + pistolReloadPos.y + swapDropY,
+        pos.z + this.recoilZ * 0.42 + inspPos.z + pistolReloadPos.z
       );
 
       this.rig.rotation.set(
-        rotX + sprintPitch + this.recoilPitch * 0.24 + this.swayY * 1.2 + inspRot.x,
-        rotY + sprintYaw + this.recoilYaw * 0.18 + this.swayX * 1.4 + inspRot.y,
-        rotZ + sprintRoll + bobRoll + this.recoilRoll * 0.16 - this.swayX * 1.3 + inspRot.z
+        rotX + sprintPitch + this.recoilPitch * 0.24 + this.swayY * 1.2 + inspRot.x + pistolReloadRot.x + swapPitch,
+        rotY + sprintYaw + this.recoilYaw * 0.18 + this.swayX * 1.4 + inspRot.y + pistolReloadRot.y,
+        rotZ + sprintRoll + crouchRoll + bobRoll + this.recoilRoll * 0.16 - this.swayX * 1.3 + inspRot.z + pistolReloadRot.z
       );
     }
 
@@ -702,20 +1009,25 @@ export class WeaponSystem {
       sh.mesh.rotation.z += sh.angVel.z * dt;
     }
 
+    const pool = this.pools[this.activeWeapon];
     const spread =
-      THREE.MathUtils.lerp(1.0, 0.04, this.adsAmount) +
-      this.walkBlend * 0.55 +
-      this.sprintAmount * 0.75 +
-      this.recoilZ * 9.0;
+      THREE.MathUtils.lerp(this.activeWeapon === 'rifle' ? 1.0 : 0.72, 0.04, this.adsAmount) +
+      this.walkBlend * 0.50 +
+      this.sprintAmount * 0.72 -
+      this.crouchAmount * 0.22 +
+      this.recoilZ * 8.5;
 
     return {
-      ammo: this.ammo,
-      maxAmmo: this.maxAmmo,
-      reserve: this.reserve,
+      weaponId: this.activeWeapon,
+      weaponName: this.activeWeapon === 'rifle' ? 'M4A1' : 'STRIFE-9',
+      ammo: pool.ammo,
+      maxAmmo: pool.maxAmmo,
+      reserve: pool.reserve,
+      maxReserve: pool.maxReserve,
       adsAmount: this.adsAmount,
       isReloading: this.isReloading,
       isInspecting: this.isInspecting,
-      spread,
+      spread: Math.max(0.05, spread),
     };
   }
 }

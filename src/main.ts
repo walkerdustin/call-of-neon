@@ -177,6 +177,8 @@ async function bootstrap() {
     btnTrailerMode.textContent = `CLEAN TRAILER CAPTURE MODE: ${cleanTrailerMode ? 'ON' : 'OFF'}`;
   });
 
+  let stimCooldown = 0;
+
   (window as unknown as Record<string, unknown>).__CALL_OF_NEON__ = {
     startWithCutscene: () => startSession(true),
     startCombat: () => startSession(false),
@@ -186,6 +188,19 @@ async function bootstrap() {
     triggerInspect: () => weapon.triggerInspect(),
     triggerReload: () => weapon.startReload(),
     fireOnce: () => fireWeapon(),
+    switchWeapon: (id: 'rifle' | 'pistol') => weapon.setActiveWeaponImmediate(id),
+    setCrouch: (on: boolean) => player.setCrouch(on),
+    teleport: (x: number, z: number, yaw = 0, pitch = 0) => player.teleport(x, z, yaw, pitch),
+    restockAmmo: () => {
+      if (weapon.restockAllAmmo()) hud.showToast('AMMO RESTOCKED', 1.5);
+    },
+    getCoverState: () => ({
+      inCover: drones.playerInCover,
+      pos: player.position.toArray(),
+      weapon: weapon.activeWeapon,
+      ammo: weapon.ammo,
+      reserve: weapon.reserve,
+    }),
     setCleanTrailerMode: (on: boolean) => {
       cleanTrailerMode = on;
       document.body.classList.toggle('trailer-clean', on);
@@ -212,7 +227,13 @@ async function bootstrap() {
   window.addEventListener('mousedown', (e) => {
     if (!gameStarted || !startScreen.classList.contains('hidden')) return;
     if (!pointerLocked) requestLock();
-    if (e.button === 0) mouseFire = true;
+    if (e.button === 0) {
+      mouseFire = true;
+      // Semi-auto sidearm fires crisply on click!
+      if (!cutscene.active && !weapon.isFullAuto()) {
+        fireWeapon();
+      }
+    }
     if (e.button === 2) mouseAim = true;
   });
 
@@ -221,12 +242,41 @@ async function bootstrap() {
     if (e.button === 2) mouseAim = false;
   });
 
+  window.addEventListener('wheel', (e) => {
+    if (!gameStarted || cutscene.active || !startScreen.classList.contains('hidden')) return;
+    if (Math.abs(e.deltaY) > 4) weapon.toggleWeapon();
+  });
+
   window.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
     if (!gameStarted) return;
     if (e.code === 'KeyR') weapon.startReload();
     if (e.code === 'KeyF') weapon.triggerInspect();
+    if (e.code === 'Digit1') weapon.switchWeapon('rifle');
+    if (e.code === 'Digit2') weapon.switchWeapon('pistol');
+    if (e.code === 'KeyQ' && !e.repeat) weapon.toggleWeapon();
+    if (e.code === 'KeyE' && !e.repeat && !cutscene.active) {
+      const distToAmmo = Math.hypot(
+        player.position.x - level.ammoStationPos.x,
+        player.position.z - level.ammoStationPos.z
+      );
+      if (distToAmmo <= 3.4) {
+        if (weapon.restockAllAmmo()) {
+          hud.showToast('AMMO MAGAZINES RESTOCKED', 1.6);
+        } else {
+          hud.showToast('MAGAZINES ALREADY FULL', 1.2);
+        }
+      }
+    }
+    if (e.code === 'KeyX' && !e.repeat && !cutscene.active) {
+      if (stimCooldown <= 0 && playerHp < maxHp) {
+        playerHp = maxHp;
+        stimCooldown = 6.0;
+        audio.play('cutscene_visor', 0.65, 1.32);
+        hud.showToast('STIM SHOT // +HP RESTORED', 1.3);
+      }
+    }
     if (e.code === 'KeyT') {
       startScreen.classList.add('hidden');
       requestLock();
@@ -286,7 +336,8 @@ async function bootstrap() {
         firstDrone.point,
         normal,
         worldCamera.position,
-        listenerRight
+        listenerRight,
+        weapon.getDamageProfile()
       );
       if (res) {
         hud.triggerHitmarker(res.crit, res.killed);
@@ -295,7 +346,7 @@ async function bootstrap() {
           const pts = res.crit ? 150 : 100;
           score += pts;
           hud.showScorePopup(`+${pts}`, res.crit ? 150 : 100);
-          hud.pushKillFeed(res.drone.label, res.crit);
+          hud.pushKillFeed(res.drone.label, res.crit, weapon.activeWeapon === 'rifle' ? 'M4A1' : 'STRIFE-9');
           player.addScreenShake(0.016);
         } else {
           audio.play(res.crit ? 'hitmarker_crit' : 'hitmarker', 0.85);
@@ -331,16 +382,19 @@ async function bootstrap() {
 
     let moveSnap = {
       sprinting: false,
+      crouching: false,
       moveSpeedRatio: 0,
       grounded: true,
       walkPhase: 0,
       yaw: player.yaw,
     };
 
+    stimCooldown = Math.max(0, stimCooldown - dt);
+
     if (cutscene.active) {
       cutscene.update(dt, worldCamera);
     } else if (!gameStarted) {
-      worldCamera.position.set(Math.sin(elapsedTime * 0.35) * 0.55, 1.76, 9.2);
+      worldCamera.position.set(Math.sin(elapsedTime * 0.35) * 0.55, 1.76, 10.6);
       worldCamera.lookAt(0, 2.2, -4.0);
     } else {
       moveSnap = player.update(
@@ -353,11 +407,14 @@ async function bootstrap() {
       );
 
       timeSinceDamage += dt;
-      if (timeSinceDamage > 3.2 && playerHp < maxHp) {
-        playerHp = Math.min(maxHp, playerHp + dt * 38);
+      // Taking real cover behind pillars/barriers speeds up tactical health recovery!
+      const regenDelay = drones.playerInCover ? 1.8 : 3.6;
+      const regenRate = drones.playerInCover ? 48 : 26;
+      if (timeSinceDamage > regenDelay && playerHp < maxHp) {
+        playerHp = Math.min(maxHp, playerHp + dt * regenRate);
       }
 
-      if (inLiveCombat && mouseFire) {
+      if (inLiveCombat && mouseFire && weapon.isFullAuto()) {
         fireWeapon();
       }
     }
@@ -365,6 +422,7 @@ async function bootstrap() {
     const weaponSnap = weapon.update(dt, elapsedTime, worldCamera, {
       aiming: inLiveCombat && mouseAim,
       sprinting: moveSnap.sprinting,
+      crouching: moveSnap.crouching,
       moveSpeedRatio: moveSnap.moveSpeedRatio,
       grounded: moveSnap.grounded,
       walkPhase: moveSnap.walkPhase,
@@ -376,6 +434,7 @@ async function bootstrap() {
       elapsedTime,
       worldCamera.position,
       playerRight,
+      level.losMeshes,
       inLiveCombat,
       (dmg) => {
         playerHp = Math.max(15, playerHp - dmg);
@@ -388,13 +447,17 @@ async function bootstrap() {
         }, 120);
       },
       (nextWave) => {
-        weapon.refillAmmo();
         hud.showScorePopup(`WAVE ${nextWave} INCOMING`);
         audio.play('cutscene_visor', 0.72);
       }
     );
 
     vfx.update(dt, worldCamera.quaternion);
+
+    const distToAmmo = Math.hypot(
+      worldCamera.position.x - level.ammoStationPos.x,
+      worldCamera.position.z - level.ammoStationPos.z
+    );
 
     hud.update(
       dt,
@@ -406,6 +469,10 @@ async function bootstrap() {
         maxHp,
         yaw: moveSnap.yaw,
         sprinting: moveSnap.sprinting,
+        crouching: moveSnap.crouching,
+        inCover: drones.playerInCover,
+        nearAmmoStation: distToAmmo <= 3.4,
+        needsAmmo: weapon.needsAmmoRestock(),
         score,
         shotsFired,
         shotsHit,
@@ -415,6 +482,8 @@ async function bootstrap() {
         fps: fpsSmooth,
       },
       drones.drones,
+      level.minimapRects,
+      level.ammoStationPos,
       worldCamera,
       cutscene.active || !gameStarted
     );

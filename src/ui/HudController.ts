@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DroneUnit } from '../entities/DroneManager';
 import type { WeaponStateSnapshot } from '../weapon/WeaponSystem';
+import type { MinimapRect } from '../world/KillhouseLevel';
 
 export class HudController {
   private readonly minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
@@ -24,6 +25,9 @@ export class HudController {
 
   private readonly ammoMag = document.getElementById('ammo-mag')!;
   private readonly ammoReserve = document.getElementById('ammo-reserve')!;
+  private readonly weaponNameEl = document.getElementById('hud-weapon-name')!;
+  private readonly silRifle = document.getElementById('sil-rifle')!;
+  private readonly silPistol = document.getElementById('sil-pistol')!;
   private readonly magBarEls = Array.from(document.querySelectorAll('#bo4-mag-bars .mag-bar')) as HTMLSpanElement[];
   private readonly centerPrompt = document.getElementById('center-prompt')!;
   private readonly damageOverlay = document.getElementById('damage-overlay')!;
@@ -31,6 +35,8 @@ export class HudController {
 
   private hitmarkerTimeout = 0;
   private ekiaTimeout = 0;
+  private toastText = '';
+  private toastTimer = 0;
   private damageFlash = 0;
   private droneTags = new Map<number, { el: HTMLDivElement; fill: HTMLDivElement }>();
 
@@ -63,12 +69,17 @@ export class HudController {
     }
   }
 
-  pushKillFeed(droneLabel: string, crit: boolean): void {
+  pushKillFeed(droneLabel: string, crit: boolean, weaponName = 'M4A1'): void {
     const entry = document.createElement('div');
     entry.className = 'kf-entry';
-    entry.innerHTML = `<span class="kf-actor">RECON-04</span><span class="kf-weapon">[M4A1${crit ? ' CRIT' : ''}]</span><span class="kf-victim">${droneLabel}</span>`;
+    entry.innerHTML = `<span class="kf-actor">RECON-04</span><span class="kf-weapon">[${weaponName}${crit ? ' CRIT' : ''}]</span><span class="kf-victim">${droneLabel}</span>`;
     this.killFeed.appendChild(entry);
     setTimeout(() => entry.remove(), 3500);
+  }
+
+  showToast(text: string, duration = 1.6): void {
+    this.toastText = text;
+    this.toastTimer = duration;
   }
 
   triggerDamageFlash(): void {
@@ -79,6 +90,8 @@ export class HudController {
     playerPos: THREE.Vector3,
     yaw: number,
     drones: DroneUnit[],
+    minimapRects: MinimapRect[],
+    ammoStationPos: THREE.Vector3,
     time: number
   ): void {
     const ctx = this.minimapCtx;
@@ -90,44 +103,73 @@ export class HudController {
 
     ctx.clearRect(0, 0, W, H);
 
-    // Circular radar mask
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);
     ctx.clip();
 
-    // Matte dark BO4 radar background
-    ctx.fillStyle = 'rgba(11, 13, 16, 0.86)';
+    ctx.fillStyle = 'rgba(11, 13, 16, 0.88)';
     ctx.fillRect(0, 0, W, H);
 
-    // Rotate world map around player so "up" is always player's facing direction!
-    const scale = 4.6; // pixels per meter
+    const scale = 4.4;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(yaw);
 
-    // Room floorplan outline (-9..9 X, -14..14 Z)
-    const rx = (-9 - playerPos.x) * scale;
-    const rz = (-14 - playerPos.z) * scale;
-    ctx.fillStyle = 'rgba(42, 48, 56, 0.42)';
-    ctx.fillRect(rx, rz, 18 * scale, 28 * scale);
-
-    ctx.strokeStyle = 'rgba(210, 62, 82, 0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(rx, rz, 18 * scale, 28 * scale);
-
-    // Asymmetric cover silhouettes on minimap
-    ctx.fillStyle = 'rgba(135, 145, 155, 0.45)';
-    const covers: Array<[number, number, number, number]> = [
-      [-4.2, 3.2, 2.4, 0.8],
-      [3.5, 1.2, 2.4, 0.8],
-      [-0.8, -3.2, 2.6, 0.9],
-      [-5.2, -7.2, 2.4, 0.8],
-      [4.4, -6.4, 2.4, 0.8],
+    // True NON-SQUARE stepped Specialist HQ floorplan polygon!
+    const poly: Array<[number, number]> = [
+      [-6.2, -13.8],
+      [6.6, -13.8],
+      [9.6, -10.8],
+      [9.6, 7.2],
+      [5.7, 9.6],
+      [5.7, 13.1],
+      [-5.3, 13.1],
+      [-5.3, 9.6],
+      [-8.6, 7.1],
+      [-11.5, 7.1],
+      [-11.5, 0.9],
+      [-8.8, 0.9],
+      [-8.8, -10.8],
     ];
-    for (const [bx, bz, bw, bd] of covers) {
-      ctx.fillRect((bx - bw * 0.5 - playerPos.x) * scale, (bz - bd * 0.5 - playerPos.z) * scale, bw * scale, bd * scale);
+    ctx.beginPath();
+    poly.forEach(([px, pz], idx) => {
+      const mx = (px - playerPos.x) * scale;
+      const mz = (pz - playerPos.z) * scale;
+      if (idx === 0) ctx.moveTo(mx, mz);
+      else ctx.lineTo(mx, mz);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(42, 48, 56, 0.46)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(210, 62, 82, 0.62)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Actual tactical pillars, shield walls & concrete barriers from KillhouseLevel!
+    for (const r of minimapRects) {
+      ctx.fillStyle =
+        r.kind === 'pillar'
+          ? 'rgba(220, 175, 65, 0.72)'
+          : r.kind === 'wall'
+            ? 'rgba(165, 175, 185, 0.65)'
+            : 'rgba(135, 145, 155, 0.48)';
+      ctx.fillRect(
+        (r.x - r.w * 0.5 - playerPos.x) * scale,
+        (r.z - r.d * 0.5 - playerPos.z) * scale,
+        r.w * scale,
+        r.d * scale
+      );
     }
+
+    // Green AMMO RESUPPLY Station Beacon on Minimap!
+    const ax = (ammoStationPos.x - playerPos.x) * scale;
+    const az = (ammoStationPos.z - playerPos.z) * scale;
+    ctx.fillStyle = '#28d878';
+    ctx.fillRect(ax - 4, az - 4, 8, 8);
+    ctx.strokeStyle = '#0c1610';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ax - 4, az - 4, 8, 8);
 
     // Live pulsing red enemy drone dots!
     const pulse = 0.7 + 0.3 * Math.sin(time * 8);
@@ -209,6 +251,10 @@ export class HudController {
       maxHp: number;
       yaw: number;
       sprinting: boolean;
+      crouching: boolean;
+      inCover: boolean;
+      nearAmmoStation: boolean;
+      needsAmmo: boolean;
       score: number;
       shotsFired: number;
       shotsHit: number;
@@ -218,12 +264,14 @@ export class HudController {
       fps: number;
     },
     drones: DroneUnit[],
+    minimapRects: MinimapRect[],
+    ammoStationPos: THREE.Vector3,
     camera: THREE.PerspectiveCamera,
     cutsceneActive: boolean
   ): void {
     // Live circular BO4 radar minimap
     if (!cutsceneActive) {
-      this.drawMinimap(playerState.pos, playerState.yaw, drones, time);
+      this.drawMinimap(playerState.pos, playerState.yaw, drones, minimapRects, ammoStationPos, time);
     }
 
     // Dynamic crisp white crosshair (hides smoothly in ADS)
@@ -248,9 +296,14 @@ export class HudController {
         : `Eliminate hostile drones`;
     this.droneCounter.textContent = `${playerState.killsInWave} / ${playerState.waveTarget}`;
 
-    // Compact BO4 ammo readout & vertical reserve magazine bars
+    // Compact BO4 ammo readout, active weapon name & silhouette
+    this.weaponNameEl.textContent = weapon.weaponName;
+    this.silRifle.style.display = weapon.weaponId === 'rifle' ? 'block' : 'none';
+    this.silPistol.style.display = weapon.weaponId === 'pistol' ? 'block' : 'none';
+
     this.ammoMag.textContent = String(weapon.ammo);
-    this.ammoMag.classList.toggle('low', weapon.ammo > 0 && weapon.ammo <= 8);
+    const lowThresh = weapon.weaponId === 'rifle' ? 8 : 4;
+    this.ammoMag.classList.toggle('low', weapon.ammo > 0 && weapon.ammo <= lowThresh);
     this.ammoMag.classList.toggle('empty', weapon.ammo === 0);
     this.ammoReserve.textContent = String(weapon.reserve);
 
@@ -259,11 +312,27 @@ export class HudController {
       this.magBarEls[i].classList.toggle('active', i < magsLeft);
     }
 
-    if (weapon.isReloading) {
+    if (this.toastTimer > 0) this.toastTimer = Math.max(0, this.toastTimer - dt);
+
+    if (this.toastTimer > 0 && !cutsceneActive) {
+      this.centerPrompt.textContent = this.toastText;
+      this.centerPrompt.classList.add('visible');
+    } else if (playerState.nearAmmoStation && !cutsceneActive) {
+      this.centerPrompt.textContent = playerState.needsAmmo
+        ? '[E] RESTOCK AMMO MAGAZINES'
+        : 'AMMO FULL';
+      this.centerPrompt.classList.add('visible');
+    } else if (weapon.isReloading) {
       this.centerPrompt.textContent = 'RELOADING';
       this.centerPrompt.classList.add('visible');
-    } else if (weapon.ammo <= 6 && weapon.reserve > 0 && !cutsceneActive) {
+    } else if (weapon.ammo <= (weapon.weaponId === 'rifle' ? 6 : 3) && weapon.reserve > 0 && !cutsceneActive) {
       this.centerPrompt.textContent = '[R] RELOAD';
+      this.centerPrompt.classList.add('visible');
+    } else if (weapon.ammo === 0 && weapon.reserve === 0 && !cutsceneActive) {
+      this.centerPrompt.textContent = 'OUT OF AMMO — RESUPPLY AT WEST ALCOVE';
+      this.centerPrompt.classList.add('visible');
+    } else if (playerState.inCover && playerState.crouching && !cutsceneActive) {
+      this.centerPrompt.textContent = 'IN COVER — LOS BROKEN';
       this.centerPrompt.classList.add('visible');
     } else {
       this.centerPrompt.classList.remove('visible');

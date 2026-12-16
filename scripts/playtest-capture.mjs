@@ -34,7 +34,6 @@ async function main() {
   );
 
   try {
-    // Wait for DevTools JSON endpoint
     let wsUrl = null;
     for (let i = 0; i < 40; i++) {
       await sleep(250);
@@ -103,77 +102,85 @@ async function main() {
       console.log('CAPTURED:', filename);
     };
 
-    // Wait until all 4K PBR assets, 12 photoscanned props & GPU shader warmup finish!
+    // Wait for asset pre-load + GPU shader warmup
     for (let i = 0; i < 160; i++) {
       const ready = await evalJs(`!document.getElementById('start-actions')?.classList.contains('hidden')`);
       if (ready) break;
       await sleep(250);
     }
+    await sleep(450);
+
+    // Jump into live combat for exhaustive 10-angle visual + functional audit!
+    await evalJs(`window.__CALL_OF_NEON__.startCombat()`);
     await sleep(600);
-    await snap('v3_01_start_screen.png');
 
-    // Attach real frame-hitch tracker to verify ZERO 3-second freezes during cutscene & firing!
-    await evalJs(`
-      window.__HITCH_STATS__ = { maxMs: 0, frames: 0, last: performance.now() };
-      function trackFrame(now) {
-        const dt = now - window.__HITCH_STATS__.last;
-        window.__HITCH_STATS__.last = now;
-        window.__HITCH_STATS__.frames++;
-        if (window.__HITCH_STATS__.frames > 4 && dt > window.__HITCH_STATS__.maxMs) {
-          window.__HITCH_STATS__.maxMs = dt;
-        }
-        requestAnimationFrame(trackFrame);
-      }
-      requestAnimationFrame(trackFrame);
-    `);
+    // 1. M4A1 Hipfire + Non-Square Matte Concrete Arena + EOTech Flush Mount Check
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, 9.6, 0.0, 0.02)`);
+    await sleep(250);
+    await snap('v4_01_m4_hipfire.png');
 
-    // Trigger 5-second Trailer Hook Cutscene!
-    await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
-    await sleep(1450);
-    await snap('v3_02_cutscene_visor_boot.png');
+    // 2. M4A1 MID-FIRE IN HIPFIRE -> PROVE GLOVED HAND DOES NOT DISAPPEAR ON FIRE!!
+    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
+    await sleep(16);
+    await snap('v4_02_m4_hipfire_firing.png');
+    await sleep(140);
+    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
+    await sleep(120);
 
-    await sleep(900); // ~2.35s: Hero M4 skeletal Draw animation!
-    await snap('v3_03_cutscene_draw.png');
-
-    await sleep(1300); // ~3.65s: Hero Talon drone crimson laser sweep!
-    await snap('v3_04_cutscene_drone_laser.png');
-
-    await sleep(1950); // ~5.60s: Seamless handoff into live combat!
-    await snap('v3_05_gameplay_hipfire.png');
-
-    // Aim Down Sights through EOTech XPS2-1 Holographic Sight!
+    // 3. M4A1 ADS through Flush-Mounted EOTech XPS2-1
     await evalJs(`window.__CALL_OF_NEON__.setAds(true)`);
-    await sleep(650);
-    await snap('v3_06_gameplay_ads.png');
+    await sleep(520);
+    await snap('v4_03_m4_ads.png');
 
-    // Fire rapid 5-round burst in ADS to verify BO4 twin-port muzzle flame, recoil climb & zero stutter!
-    for (let b = 0; b < 5; b++) {
-      await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
-      if (b === 1) {
-        await sleep(10);
-        await snap('v3_07_gameplay_firing.png');
-      } else {
-        await sleep(95);
-      }
-    }
-
-    // Return to hipfire & capture real skeletal gloved-hand reload animation!
+    // 4. M4A1 MID-RELOAD -> PROVE BOTH GLOVED HANDS STAY VISIBLE DURING RELOAD!!
     await evalJs(`window.__CALL_OF_NEON__.setAds(false)`);
-    await sleep(380);
+    await sleep(260);
     await evalJs(`window.__CALL_OF_NEON__.triggerReload()`);
-    await sleep(750);
-    await snap('v3_08_reload_anim.png');
+    await sleep(780);
+    await snap('v4_04_m4_reload_mid.png');
 
-    // Wait for 2.34s reload to complete cleanly, then trigger BO4 Weapon Inspect!
-    await sleep(2200);
-    await evalJs(`window.__CALL_OF_NEON__.triggerInspect()`);
-    await sleep(950);
-    await snap('v3_09_weapon_inspect.png');
+    // 5. Switch to STRIFE-9 Tactical Pistol Sidearm (Hipfire)
+    await evalJs(`window.__CALL_OF_NEON__.switchWeapon('pistol')`);
+    await sleep(320);
+    await snap('v4_05_pistol_hipfire.png');
+
+    // 6. STRIFE-9 Pistol IRON SIGHTS ADS (3-dot glowing green tritium alignment check!)
+    await evalJs(`window.__CALL_OF_NEON__.setAds(true)`);
+    await sleep(480);
+    await snap('v4_06_pistol_ads_ironsights.png');
+
+    // 7. STRIFE-9 Pistol Mid-Shot (slide blowback + 9mm flash + hand locked!)
+    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
+    await sleep(14);
+    await snap('v4_07_pistol_firing.png');
+    await evalJs(`window.__CALL_OF_NEON__.setAds(false)`);
+    await sleep(240);
+
+    // 8. Crouch Behind Concrete Barrier Cover -> Verify Low Eye Height & REAL Drone LOS Break!
+    await evalJs(`window.__CALL_OF_NEON__.switchWeapon('rifle')`);
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.4, 5.45, 0.0, 0.04)`);
+    await evalJs(`window.__CALL_OF_NEON__.setCrouch(true)`);
+    await sleep(550);
+    const coverState = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    console.log('COVER STATE (behind barrier crouched):', coverState);
+    await snap('v4_08_crouch_cover_los.png');
+    await evalJs(`window.__CALL_OF_NEON__.setCrouch(false)`);
+
+    // 9. West Covered Ammo Resupply Alcove -> Verify ZERO floating ammo boxes/crates & [E] Restock Prompt!
+    await evalJs(`window.__CALL_OF_NEON__.teleport(-8.9, 4.4, 1.38, -0.14)`);
+    await sleep(350);
+    await snap('v4_09_ammo_resupply_bay.png');
+    await evalJs(`window.__CALL_OF_NEON__.restockAmmo()`);
+    const postRestock = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    console.log('POST-RESTOCK STATE:', postRestock);
+
+    // 10. Wide Interior Audit (East Catwalk, Pillars, Center Ballistic Shield, Stacked Crates & Ammo Boxes!)
+    await evalJs(`window.__CALL_OF_NEON__.teleport(-2.4, 1.2, -0.78, -0.05)`);
+    await sleep(350);
+    await snap('v4_10_east_catwalk_and_crates.png');
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
-    const hitch = await evalJs(`JSON.stringify(window.__HITCH_STATS__)`);
     console.log('PERF:', perf);
-    console.log('HITCH STATS:', hitch);
     console.log('CONSOLE LOGS:', logs.length ? logs.join('\n') : '(clean - zero errors!)');
     ws.close();
   } finally {

@@ -127,9 +127,9 @@ export class TrailerCutscene {
     if (t >= 4.48) this.once('barsOpen', () => document.body.classList.remove('cinematic-bars'));
     if (t >= 4.55) this.once('captionOff', () => this.captionEl.classList.remove('visible'));
 
-    // 3. Cinematic First-Person Camera Push & Sub-Drop Impact Shake
+    // 3. Cinematic First-Person Camera Push & Sub-Drop Impact Shake (from Staging Vestibule into Main Bay!)
     const pushT = THREE.MathUtils.smoothstep(t, 0.15, 3.2);
-    const camZ = THREE.MathUtils.lerp(10.1, 9.2, pushT);
+    const camZ = THREE.MathUtils.lerp(11.4, 10.6, pushT);
     const camY = THREE.MathUtils.lerp(1.54, 1.68, pushT);
     const breathX = Math.sin(t * 1.7) * 0.012;
     const breathY = Math.cos(t * 2.3) * 0.008;

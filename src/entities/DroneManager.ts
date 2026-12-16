@@ -61,6 +61,11 @@ export class DroneManager {
   private waveBreakTimer = 0;
 
   private readonly laserGeo: THREE.CylinderGeometry;
+  private readonly losRay = new THREE.Raycaster();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpEye = new THREE.Vector3();
+  private readonly tmpTarget = new THREE.Vector3();
+  playerInCover = false;
 
   constructor(
     scene: THREE.Scene,
@@ -236,7 +241,8 @@ export class DroneManager {
     hitPoint: THREE.Vector3,
     hitNormal: THREE.Vector3,
     listenerPos: THREE.Vector3,
-    listenerRight: THREE.Vector3
+    listenerRight: THREE.Vector3,
+    damageProfile = { body: 28, crit: 52 }
   ): HitResult | null {
     let cur: THREE.Object3D | null = hitObject;
     let droneId: number | undefined;
@@ -255,7 +261,7 @@ export class DroneManager {
     if (idx === -1) return null;
     const drone = this.drones[idx];
 
-    const damage = crit ? 52 : 28;
+    const damage = crit ? damageProfile.crit : damageProfile.body;
     drone.hp = Math.max(0, drone.hp - damage);
     drone.hitFlash = 1.0;
 
@@ -297,15 +303,37 @@ export class DroneManager {
     (drone.laserBeam.material as THREE.MeshBasicMaterial).opacity = opacity;
   }
 
+  private hasLineOfSight(drone: DroneUnit, playerPos: THREE.Vector3, losMeshes: THREE.Object3D[]): boolean {
+    if (drone.eyeMesh) {
+      drone.eyeMesh.getWorldPosition(this.tmpEye);
+    } else {
+      this.tmpEye.copy(drone.position);
+    }
+    // Check LOS to player's upper chest/head (drops cleanly below 1.18m cover when player crouches to 0.96m!)
+    this.tmpTarget.set(playerPos.x, playerPos.y - 0.08, playerPos.z);
+    this.tmpDir.subVectors(this.tmpTarget, this.tmpEye);
+    const dist = this.tmpDir.length();
+    if (dist < 0.5) return true;
+    this.tmpDir.divideScalar(dist);
+
+    this.losRay.set(this.tmpEye, this.tmpDir);
+    this.losRay.near = 0.25;
+    this.losRay.far = dist - 0.15;
+    const hits = this.losRay.intersectObjects(losMeshes, true);
+    return hits.length === 0;
+  }
+
   update(
     dt: number,
     time: number,
     playerPos: THREE.Vector3,
     playerRight: THREE.Vector3,
+    losMeshes: THREE.Object3D[],
     combatActive: boolean,
     onPlayerDamaged: (amount: number) => void,
     onWaveCleared: (nextWave: number) => void
   ): void {
+    let anyDroneSeesPlayer = false;
     if (combatActive) {
       if (this.waveSpawnQueue > 0 && this.drones.length < 4) {
         this.spawnTimer -= dt;
@@ -397,38 +425,55 @@ export class DroneManager {
       d.hitFlash = Math.max(0, d.hitFlash - dt * 6);
 
       if (combatActive) {
-        d.fireCooldown -= dt;
-        if (d.fireCooldown <= 0.72 && d.lockTimer === 0) {
-          d.lockTimer = 0.72;
-          this.audio.playSpatial('drone_lockon', d.position, playerPos, playerRight, 0.55);
-        }
-        if (d.lockTimer > 0) {
-          d.lockTimer = Math.max(0, d.lockTimer - dt);
-          const aimPt = playerPos.clone();
-          aimPt.y -= 0.18;
-          const pulse = 0.55 + 0.45 * Math.sin(time * 42);
-          this.aimDroneLaser(d, aimPt, pulse * 0.85);
+        const hasLOS = this.hasLineOfSight(d, playerPos, losMeshes);
+        if (hasLOS) anyDroneSeesPlayer = true;
 
-          if (d.fireCooldown <= 0) {
-            d.fireCooldown = 3.2 + Math.random() * 2.4;
-            d.lockTimer = 0;
-            d.laserBeam.visible = false;
-
-            const eyeWorld = new THREE.Vector3(0, -0.02, 0.45).applyMatrix4(d.root.matrixWorld);
-            const shotTarget = playerPos.clone().add(
-              new THREE.Vector3((Math.random() - 0.5) * 0.9, -0.2 + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5)
-            );
-            this.vfx.spawnTracer(eyeWorld, shotTarget, true);
-            this.audio.playSpatial('drone_fire', d.position, playerPos, playerRight, 0.72);
-
-            if (Math.random() < 0.58) {
-              onPlayerDamaged(12);
-            }
-          }
-        } else {
+        if (!hasLOS) {
+          // Player is safely behind cover (pillar, barrier crouch, or ammo alcove) -> BREAK LOCK & FLANK!
+          d.lockTimer = 0;
           d.laserBeam.visible = false;
+          d.fireCooldown = Math.max(d.fireCooldown, 0.85);
+          // Actively reposition to try to flank the player's cover!
+          d.repositionTimer = Math.min(d.repositionTimer, 0.45);
+        } else {
+          d.fireCooldown -= dt;
+          if (d.fireCooldown <= 0.72 && d.lockTimer === 0) {
+            d.lockTimer = 0.72;
+            this.audio.playSpatial('drone_lockon', d.position, playerPos, playerRight, 0.55);
+          }
+          if (d.lockTimer > 0) {
+            d.lockTimer = Math.max(0, d.lockTimer - dt);
+            const aimPt = playerPos.clone();
+            aimPt.y -= 0.16;
+            const pulse = 0.55 + 0.45 * Math.sin(time * 42);
+            this.aimDroneLaser(d, aimPt, pulse * 0.85);
+
+            if (d.fireCooldown <= 0) {
+              d.fireCooldown = 3.0 + Math.random() * 2.2;
+              d.lockTimer = 0;
+              d.laserBeam.visible = false;
+
+              const eyeWorld = new THREE.Vector3();
+              if (d.eyeMesh) d.eyeMesh.getWorldPosition(eyeWorld);
+              else eyeWorld.set(0, -0.02, 0.45).applyMatrix4(d.root.matrixWorld);
+
+              const shotTarget = playerPos.clone().add(
+                new THREE.Vector3((Math.random() - 0.5) * 0.85, -0.18 + (Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.45)
+              );
+              this.vfx.spawnTracer(eyeWorld, shotTarget, true);
+              this.audio.playSpatial('drone_fire', d.position, playerPos, playerRight, 0.72);
+
+              if (Math.random() < 0.56) {
+                onPlayerDamaged(12);
+              }
+            }
+          } else {
+            d.laserBeam.visible = false;
+          }
         }
       }
     }
+
+    this.playerInCover = combatActive && this.drones.length > 0 && !anyDroneSeesPlayer;
   }
 }
