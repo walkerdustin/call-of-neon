@@ -109,29 +109,34 @@ async function main() {
     }
     await sleep(350);
 
-    // Targeted Z-fighting audit: East Staircase Right Side, East Crimson Wall & North Back Wall!
+    // Test Pause & TRUE Resume Live Combat (Big Yellow Button) vs Replay Trailer (Small Grey Button)!
     await evalJs(`window.__CALL_OF_NEON__.startCombat()`);
     await sleep(300);
-
-    // 1. Close-up of South-East Staircase right side + East wall cladding
-    await evalJs(`window.__CALL_OF_NEON__.teleport(6.6, 8.8, -0.32, 0.14, 0.0)`);
+    await evalJs(`window.__CALL_OF_NEON__.teleport(3.2, -2.5, 0.4, 0.0, 0.0)`);
+    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
+    await evalJs(`window.__CALL_OF_NEON__.activateObjective()`);
     await sleep(120);
-    await snap('v8b_01_staircase_right_side.png');
+    const beforePause = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
 
-    // 2. North-East Staircase right side + East crimson wall & white/red stripes
-    await evalJs(`window.__CALL_OF_NEON__.teleport(5.6, -5.5, -0.68, 0.22, 0.0)`);
-    await sleep(120);
-    await snap('v8b_02_north_stair_and_crimson_stripes.png');
+    await evalJs(`window.__CALL_OF_NEON__.pauseForTest()`);
+    await sleep(180);
+    await snap('v8c_pause_menu.png');
 
-    // 3. North Back Wall (Security Office red-striped banner + Blast Doors)
-    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -4.2, 0.0, 0.16, 0.0)`);
-    await sleep(120);
-    await snap('v8b_03_north_back_wall.png');
+    // Click BIG YELLOW BUTTON ("RESUME LIVE COMBAT") and verify ZERO state reset!
+    await evalJs(`document.getElementById('btn-deploy').click()`);
+    await sleep(220);
+    const screenHidden = await evalJs(`document.getElementById('start-screen').classList.contains('hidden')`);
+    const afterResume = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    console.log('BEFORE PAUSE:', beforePause);
+    console.log('AFTER RESUME (must match pos/ammo/missionStage!):', afterResume, 'screenHidden=', screenHidden);
 
-    // 4. South Back Wall (looking back toward Breach Vestibule & SE crimson accent wall)
-    await evalJs(`window.__CALL_OF_NEON__.teleport(1.5, 5.5, Math.PI - 0.35, 0.05, 0.0)`);
+    // Pause again and click SMALL GREY BUTTON ("REPLAY 5S TRAILER") and verify cutscene starts!
+    await evalJs(`window.__CALL_OF_NEON__.pauseForTest()`);
     await sleep(120);
-    await snap('v8b_04_south_back_wall.png');
+    await evalJs(`document.getElementById('btn-skip-intro').click()`);
+    await sleep(250);
+    const cutsceneT = await evalJs(`window.__CALL_OF_NEON__.getCutsceneTime()`);
+    console.log('AFTER REPLAY TRAILER CLICK cutsceneT (> 0):', cutsceneT);
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
     console.log('PERF:', perf);

@@ -108,7 +108,9 @@ async function bootstrap() {
   loadingStatus.textContent = 'READY FOR DEPLOYMENT';
 
   let gameStarted = false;
+  let paused = false;
   let pointerLocked = false;
+  let lockTransitionUntil = 0;
   let mouseFire = false;
   let mouseAim = false;
 
@@ -174,6 +176,7 @@ async function bootstrap() {
 
   const triggerKiaOverlay = () => {
     gameStarted = false;
+    paused = false;
     mouseFire = false;
     mouseAim = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -245,29 +248,44 @@ async function bootstrap() {
   };
 
   const requestLock = (enterFullscreen = false) => {
+    lockTransitionUntil = performance.now() + 500;
+    // Always acquire pointer lock synchronously inside the user click gesture!
+    requestPointerOnly();
     if (enterFullscreen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
       try {
         const fs = document.documentElement.requestFullscreen();
         if (fs && typeof fs.then === 'function') {
           fs.then(() => {
             lockBrowserGameKeys();
-            requestPointerOnly();
-          }).catch(() => {
-            requestPointerOnly();
-          });
-          return;
+            if (document.pointerLockElement !== canvas) requestPointerOnly();
+          }).catch(() => {});
         }
       } catch {
-        // fallback to pointer lock only
+        // ignore if fullscreen declined
       }
     } else if (document.fullscreenElement) {
       lockBrowserGameKeys();
     }
-    requestPointerOnly();
+  };
+
+  const resumeLiveCombat = async () => {
+    if (!gameStarted) {
+      await startSession(false);
+      return;
+    }
+    paused = false;
+    startScreen.classList.add('hidden');
+    requestLock(true);
+    await audio.resume();
+    document.getElementById('hud')?.classList.remove('hud-hidden');
   };
 
   const startSession = async (withCutscene: boolean) => {
     // Request fullscreen & pointer lock synchronously inside the click gesture before any await!
+    paused = false;
+    startTitleEl.innerHTML = `CALL OF <span>NEON</span>`;
+    startSubEl.textContent = 'SECTOR 04 BREACH COMPLEX • M4A1 + STRIFE-9 SIDEARM • TACTICAL COVER & RESUPPLY';
+    startScreen.classList.add('hidden');
     requestLock(true);
     await audio.resume();
     audio.startAmbient();
@@ -281,7 +299,6 @@ async function bootstrap() {
     hud.hideVictoryBanner();
     level.setExtractionOpen(false);
     level.emergencyLight.color.setHex(0xff2820);
-    startScreen.classList.add('hidden');
 
     if (withCutscene) {
       setMissionStage(0);
@@ -300,14 +317,37 @@ async function bootstrap() {
     }
   };
 
-  btnDeploy.addEventListener('click', () => startSession(true));
-  btnSkipIntro.addEventListener('click', () => startSession(false));
+  // Initial / KIA state: Yellow = Deploy with 5s Trailer, Grey = Skip to Combat.
+  // Paused state: Yellow = RESUME LIVE COMBAT (preserves all combat progress!), Grey = REPLAY 5S TRAILER!
+  btnDeploy.addEventListener('click', () => {
+    if (paused && gameStarted) {
+      resumeLiveCombat();
+    } else {
+      startSession(true);
+    }
+  });
+  btnSkipIntro.addEventListener('click', () => {
+    if (paused && gameStarted) {
+      startSession(true);
+    } else {
+      startSession(false);
+    }
+  });
 
   let stimCooldown = 0;
 
   (window as unknown as Record<string, unknown>).__CALL_OF_NEON__ = {
     startWithCutscene: () => startSession(true),
     startCombat: () => startSession(false),
+    pauseForTest: () => {
+      if (!gameStarted || cutscene.active) return;
+      paused = true;
+      mouseFire = false;
+      mouseAim = false;
+      startScreen.classList.remove('hidden');
+      btnDeploy.textContent = 'RESUME LIVE COMBAT';
+      btnSkipIntro.textContent = 'REPLAY 5S TRAILER';
+    },
     getCutsceneTime: () => (cutscene.active ? cutscene.getElapsed() : -1),
     getCameraPose: () => ({
       pos: worldCamera.position.toArray(),
@@ -372,12 +412,13 @@ async function bootstrap() {
 
   document.addEventListener('pointerlockchange', () => {
     pointerLocked = document.pointerLockElement === canvas;
-    if (!pointerLocked && gameStarted && !cutscene.active) {
+    if (!pointerLocked && gameStarted && !cutscene.active && performance.now() > lockTransitionUntil) {
+      paused = true;
       mouseFire = false;
       mouseAim = false;
       startScreen.classList.remove('hidden');
-      btnDeploy.textContent = 'RESUME / REPLAY 5S TRAILER HOOK';
-      btnSkipIntro.textContent = 'RESUME LIVE COMBAT';
+      btnDeploy.textContent = 'RESUME LIVE COMBAT';
+      btnSkipIntro.textContent = 'REPLAY 5S TRAILER';
     }
   });
 
@@ -614,15 +655,15 @@ async function bootstrap() {
         !inLiveCombat
       );
 
-      timeSinceDamage += dt;
-      // Taking real cover behind pillars/barriers/catwalk speeds up tactical health recovery!
-      const regenDelay = drones.playerInCover ? 1.8 : 4.2;
-      const regenRate = drones.playerInCover ? 44 : 18;
-      if (timeSinceDamage > regenDelay && playerHp < maxHp) {
-        playerHp = Math.min(maxHp, playerHp + dt * regenRate);
-      }
-
       if (inLiveCombat) {
+        timeSinceDamage += dt;
+        // Taking real cover behind pillars/barriers/catwalk speeds up tactical health recovery!
+        const regenDelay = drones.playerInCover ? 1.8 : 4.2;
+        const regenRate = drones.playerInCover ? 44 : 18;
+        if (timeSinceDamage > regenDelay && playerHp < maxHp) {
+          playerHp = Math.min(maxHp, playerHp + dt * regenRate);
+        }
+
         if (weapon.isFullAuto()) {
           if (mouseFire) fireWeapon();
         } else if (weapon.consumeBufferedShot()) {
