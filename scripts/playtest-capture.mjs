@@ -110,7 +110,7 @@ async function main() {
       await sleep(250);
     }
     await sleep(600);
-    await snap('v2_01_start_screen.png');
+    await snap('v3_01_start_screen.png');
 
     // Attach real frame-hitch tracker to verify ZERO 3-second freezes during cutscene & firing!
     await evalJs(`
@@ -130,39 +130,45 @@ async function main() {
     // Trigger 5-second Trailer Hook Cutscene!
     await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
     await sleep(1450);
-    await snap('v2_02_cutscene_visor_boot.png');
+    await snap('v3_02_cutscene_visor_boot.png');
 
-    await sleep(900); // ~2.35s: Hero SCAR charging handle rack!
-    await snap('v2_03_cutscene_rifle_rack.png');
+    await sleep(900); // ~2.35s: Hero M4 skeletal Draw animation!
+    await snap('v3_03_cutscene_draw.png');
 
-    await sleep(1300); // ~3.65s: Hero drone crimson laser sweep!
-    await snap('v2_04_cutscene_drone_laser.png');
+    await sleep(1300); // ~3.65s: Hero Talon drone crimson laser sweep!
+    await snap('v3_04_cutscene_drone_laser.png');
 
     await sleep(1950); // ~5.60s: Seamless handoff into live combat!
-    await snap('v2_05_gameplay_hipfire.png');
+    await snap('v3_05_gameplay_hipfire.png');
 
-    // Aim Down Sights through razor-thin Curved BO4 Reflex Sight!
+    // Aim Down Sights through EOTech XPS2-1 Holographic Sight!
     await evalJs(`window.__CALL_OF_NEON__.setAds(true)`);
     await sleep(650);
-    await snap('v2_06_gameplay_ads.png');
+    await snap('v3_06_gameplay_ads.png');
 
-    // Fire rapid 5-round burst in ADS to verify recoil climb, muzzle flash, brass shell & zero stutter!
+    // Fire rapid 5-round burst in ADS to verify BO4 twin-port muzzle flame, recoil climb & zero stutter!
     for (let b = 0; b < 5; b++) {
       await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
       if (b === 1) {
-        await sleep(20);
-        await snap('v2_07_gameplay_firing.png');
+        await sleep(10);
+        await snap('v3_07_gameplay_firing.png');
       } else {
         await sleep(95);
       }
     }
 
-    // Return to hipfire & trigger BO4 Weapon Inspect!
+    // Return to hipfire & capture real skeletal gloved-hand reload animation!
     await evalJs(`window.__CALL_OF_NEON__.setAds(false)`);
-    await sleep(450);
+    await sleep(380);
+    await evalJs(`window.__CALL_OF_NEON__.triggerReload()`);
+    await sleep(750);
+    await snap('v3_08_reload_anim.png');
+
+    // Wait for 2.34s reload to complete cleanly, then trigger BO4 Weapon Inspect!
+    await sleep(2200);
     await evalJs(`window.__CALL_OF_NEON__.triggerInspect()`);
-    await sleep(1100);
-    await snap('v2_08_weapon_inspect.png');
+    await sleep(950);
+    await snap('v3_09_weapon_inspect.png');
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
     const hitch = await evalJs(`JSON.stringify(window.__HITCH_STATS__)`);

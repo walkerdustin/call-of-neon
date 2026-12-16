@@ -152,18 +152,15 @@ export class DroneManager {
       obj.receiveShadow = true;
       const mat = (obj.material as THREE.MeshStandardMaterial).clone();
       obj.material = mat;
-      if (mat.name === 'DroneArmor' || mat.name === 'DroneMetal') {
+      if (mat.name === 'DroneEyeRed') {
+        mat.emissiveIntensity = 6.2;
+      } else if (mat.name === 'DroneBeaconAmber') {
+        mat.emissiveIntensity = 4.5;
+      } else {
+        // Subtle brushed gunmetal micro-detail on the Sketchfab stealth drone shell
         mat.normalMap = this.assets.textures.metalPlate.normalMap;
-        mat.roughnessMap = this.assets.textures.metalPlate.roughnessMap;
-        mat.normalScale = new THREE.Vector2(0.55, 0.55);
-        mat.envMapIntensity = 1.3;
-      } else if (mat.name === 'DroneCarbon') {
-        mat.map = this.assets.textures.carbonWeave;
-        mat.roughness = 0.36;
-      } else if (mat.name === 'DroneEyeRed') {
-        mat.emissiveIntensity = 5.5;
-      } else if (mat.name === 'DroneThruster') {
-        mat.emissiveIntensity = 4.0;
+        mat.normalScale = new THREE.Vector2(0.32, 0.32);
+        mat.envMapIntensity = 1.35;
       }
       obj.userData.droneId = id;
       obj.userData.isCritSpot = obj.name === 'EyeCore' || obj.name === 'EyeBezel';
@@ -286,7 +283,12 @@ export class DroneManager {
   }
 
   aimDroneLaser(drone: DroneUnit, targetPoint: THREE.Vector3, opacity: number): void {
-    const eyeWorld = new THREE.Vector3(0, -0.02, 0.42).applyMatrix4(drone.root.matrixWorld);
+    const eyeWorld = new THREE.Vector3();
+    if (drone.eyeMesh) {
+      drone.eyeMesh.getWorldPosition(eyeWorld);
+    } else {
+      eyeWorld.set(0, -0.02, 0.36).applyMatrix4(drone.root.matrixWorld);
+    }
     const dist = eyeWorld.distanceTo(targetPoint);
     drone.laserBeam.visible = opacity > 0.01;
     drone.laserBeam.position.copy(eyeWorld);

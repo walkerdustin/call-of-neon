@@ -184,6 +184,7 @@ async function bootstrap() {
       mouseAim = on;
     },
     triggerInspect: () => weapon.triggerInspect(),
+    triggerReload: () => weapon.startReload(),
     fireOnce: () => fireWeapon(),
     setCleanTrailerMode: (on: boolean) => {
       cleanTrailerMode = on;
@@ -293,7 +294,7 @@ async function bootstrap() {
           audio.play('kill_confirm', 0.88);
           const pts = res.crit ? 150 : 100;
           score += pts;
-          hud.showScorePopup(res.crit ? `+${pts} CORE CRIT` : `+${pts} DRONE DOWN`);
+          hud.showScorePopup(`+${pts}`, res.crit ? 150 : 100);
           hud.pushKillFeed(res.drone.label, res.crit);
           player.addScreenShake(0.016);
         } else {
@@ -397,8 +398,10 @@ async function bootstrap() {
 
     hud.update(
       dt,
+      elapsedTime,
       weaponSnap,
       {
+        pos: worldCamera.position,
         hp: playerHp,
         maxHp,
         yaw: moveSnap.yaw,

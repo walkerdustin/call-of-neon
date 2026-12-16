@@ -3,30 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CALL OF NEON // BLACK OPS TACTICAL DEMO</title>
+    <title>CALL OF NEON // BLACK OPS SPECIALIST HQ DEMO</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Rajdhani:wght@600;700&family=Share+Tech+Mono&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
     <canvas id="viewport"></canvas>
 
-    <!-- Damage / Visor Vignette & Cutscene Flash Overlays -->
+    <!-- Damage Blood/Vignette & Subtle Visor Boot Overlays -->
     <div id="damage-overlay"></div>
     <div id="visor-boot-overlay">
       <div class="visor-scanline"></div>
-      <div class="visor-grid"></div>
       <div class="visor-corners">
         <span class="vc tl"></span><span class="vc tr"></span>
         <span class="vc bl"></span><span class="vc br"></span>
       </div>
       <div class="visor-boot-text" id="visor-boot-text">
-        <div class="vb-tag">NEURAL OPTIC // LINK ESTABLISHED</div>
+        <div class="vb-tag">SPECIALIST HQ // COMBAT IMMERSION</div>
         <div class="vb-main">SECTOR 04 :: LIVE FIRE</div>
-        <div class="vb-sub">SCAR-H TACTICAL &nbsp;|&nbsp; REFLEX OPTIC OK &nbsp;|&nbsp; WEAPONS HOT</div>
+        <div class="vb-sub">M4A1 CARBINE &nbsp;|&nbsp; EOTECH XPS2-1 &nbsp;|&nbsp; WEAPONS HOT</div>
       </div>
     </div>
 
@@ -34,32 +33,37 @@
     <div id="letterbox-top" class="letterbox"></div>
     <div id="letterbox-bottom" class="letterbox"></div>
     <div id="cutscene-caption">
-      <span class="cap-speaker">OVERWATCH //</span>
+      <span class="cap-speaker">Overwatch:</span>
       <span class="cap-text" id="cutscene-caption-text"></span>
     </div>
 
-    <!-- BO4-Inspired Tactical HUD -->
+    <!-- AUTHENTIC 1:1 CALL OF DUTY: BLACK OPS 4 MATTE TACTICAL HUD -->
     <div id="hud" class="hud-hidden">
-      <!-- Top Compass & Objective Strip -->
-      <div id="hud-top">
-        <div class="compass-bar">
-          <div class="compass-track" id="compass-track"></div>
-          <div class="compass-needle"></div>
+      <!-- Top-Left: Circular BO4 Radar Minimap (live rotating bay + red drone blips!) -->
+      <div id="bo4-minimap-wrap">
+        <canvas id="minimap-canvas" width="168" height="168"></canvas>
+        <div class="minimap-score-pill">
+          <span>W<strong id="wave-value">1</strong></span>
+          <span class="mm-sep">|</span>
+          <span id="score-value">0</span>
         </div>
-        <div class="objective-banner">
-          <span class="obj-diamond"></span>
-          <span class="obj-label" id="objective-text">ELIMINATE COMBAT DRONES</span>
+      </div>
+
+      <!-- Top-Center: Compact BO4 Objective Banner (dark-smoke + yellow text!) -->
+      <div id="hud-top">
+        <div class="bo4-obj-header">COMBAT IMMERSION // SECTOR 04</div>
+        <div class="bo4-obj-sub">
+          <span id="objective-text">Eliminate hostile drones</span>
           <span class="obj-counter" id="drone-counter">0 / 6</span>
         </div>
       </div>
 
-      <!-- Dynamic Crosshair & Iconic Hitmarker -->
+      <!-- Crisp White BO4 Dynamic Crosshair & Red/White X Hitmarker -->
       <div id="crosshair">
         <span class="ch-line ch-top"></span>
         <span class="ch-line ch-bottom"></span>
         <span class="ch-line ch-left"></span>
         <span class="ch-line ch-right"></span>
-        <span class="ch-dot"></span>
       </div>
 
       <div id="hitmarker">
@@ -69,90 +73,106 @@
         <span class="hm-seg hm-br"></span>
       </div>
 
-      <!-- Kill Feed / Score Popup (BO4 center-right pop) -->
+      <!-- +100 Score Pop & EKIA Banner -->
       <div id="score-popup"></div>
+      <div id="ekia-banner">
+        <span class="ekia-tag">EKIA</span>
+        <span class="ekia-sep">|</span>
+        <span class="ekia-dmg" id="ekia-dmg">100 DAMAGE DEALT</span>
+      </div>
+
+      <!-- Kill Feed (Left above health bar, authentic BO4 style!) -->
       <div id="kill-feed"></div>
 
-      <!-- Floating Drone Health Bars Container (Projected 3D -> 2D) -->
+      <!-- World-Projected BO4 Segmented Red Drone Health Bars -->
       <div id="world-markers"></div>
 
-      <!-- Bottom-Left: BO4 Operator Health & Armor / Tactical Status -->
+      <!-- Bottom-Left: Authentic BO4 Compact Health Strip (Portrait + 6 White Bars + 150) -->
       <div id="hud-bottom-left">
-        <div class="hud-panel health-panel">
-          <div class="operator-badge">
-            <span class="op-dot"></span>
-            <span>RECON-04</span>
-            <span class="op-status" id="stance-label">COMBAT</span>
+        <div class="bo4-health-strip">
+          <div class="bo4-portrait">
+            <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+              <circle cx="18" cy="13" r="6" fill="#c8ced4" />
+              <path d="M7 33c1.5-6.5 6-10 11-10s9.5 3.5 11 10" fill="#9ea6ae" />
+              <rect x="11" y="10" width="14" height="4" rx="1" fill="#181c20" />
+            </svg>
           </div>
-          <div class="health-row">
-            <span class="health-value" id="health-value">150</span>
-            <div class="health-bar-outer">
-              <div class="health-bar-fill" id="health-bar-fill"></div>
-              <div class="health-bar-lag" id="health-bar-lag"></div>
-              <div class="health-segments">
-                <span></span><span></span><span></span><span></span><span></span>
-              </div>
+          <div class="bo4-hp-track">
+            <div class="bo4-hp-lag" id="health-bar-lag"></div>
+            <div class="bo4-hp-fill" id="health-bar-fill"></div>
+            <div class="bo4-hp-segs">
+              <span></span><span></span><span></span><span></span><span></span>
             </div>
           </div>
-          <div class="telemetry-row">
-            <span>WAVE <strong id="wave-value">01</strong></span>
-            <span>SCORE <strong id="score-value">0000</strong></span>
-            <span>ACC <strong id="acc-value">100%</strong></span>
-          </div>
+          <div class="bo4-hp-num" id="health-value">150</div>
         </div>
       </div>
 
-      <!-- Bottom-Right: BO4 Weapon Telemetry & Magazine Counter -->
+      <!-- Bottom-Center: Iconic BO4 3-Slot Specialist Ability Strip -->
+      <div id="hud-bottom-center">
+        <div class="bo4-slot bo4-slot-yellow" title="Auto-Regen Stim">
+          <span class="slot-key">X</span>
+          <span class="slot-plus">+</span>
+        </div>
+        <div class="bo4-slot bo4-slot-center" title="Weapon Inspect (F)">
+          <span class="slot-key">F</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="#cfd6dc">
+            <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z" />
+          </svg>
+        </div>
+        <div class="bo4-slot bo4-slot-yellow" title="Replay 5s Intro (T)">
+          <span class="slot-key">T</span>
+          <span class="slot-icon-txt">5S</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Right: Authentic BO4 Compact Ammo & Weapon Silhouette Strip -->
       <div id="hud-bottom-right">
-        <div class="hud-panel weapon-panel">
-          <div class="weapon-header">
-            <span class="weapon-name">SCAR-H RAMPART</span>
-            <span class="weapon-mode">AUTO // 7.62</span>
+        <div class="bo4-weapon-strip">
+          <div class="bo4-ammo-mag" id="ammo-mag">30</div>
+          <div class="bo4-ammo-meta">
+            <div class="bo4-weapon-name">M4A1</div>
+            <div class="bo4-mag-bars" id="bo4-mag-bars">
+              <span class="mag-bar active"></span>
+              <span class="mag-bar active"></span>
+              <span class="mag-bar active"></span>
+              <span class="mag-bar active"></span>
+              <span class="bo4-reserve-num" id="ammo-reserve">180</span>
+            </div>
           </div>
-          <div class="ammo-readout">
-            <span class="ammo-mag" id="ammo-mag">30</span>
-            <span class="ammo-sep">/</span>
-            <span class="ammo-reserve" id="ammo-reserve">180</span>
-          </div>
-          <div class="ammo-pips" id="ammo-pips"></div>
-          <div class="controls-micro" id="controls-micro">
-            <span>LMB FIRE</span>
-            <span>RMB ADS</span>
-            <span>SHIFT SPRINT</span>
-            <span>R RELOAD</span>
-            <span>F INSPECT</span>
-            <span>T REPLAY INTRO</span>
+          <div class="bo4-weapon-sil">
+            <svg viewBox="0 0 96 32" width="76" height="26" fill="#d8dde2">
+              <path d="M4 11h16v2h6v-3h26v2h10v-1h24v2H62v2h-8l-1 4h-8l-2 10h-5l1-10h-6l-2 8h-5l2-9H20l-2 4H4v-9zm28-4h12v3H32V7z" />
+            </svg>
           </div>
         </div>
       </div>
 
-      <!-- Reload / Low Ammo Warning Prompt -->
+      <!-- Reload Prompt -->
       <div id="center-prompt"></div>
 
-      <!-- Subtle FPS / Frame Telemetry (toggleable) -->
+      <!-- Minimal FPS Readout -->
       <div id="perf-readout"></div>
     </div>
 
-    <!-- Pre-Launch / Pause Title Overlay -->
+    <!-- Pre-Launch / Pause Overlay -->
     <div id="start-screen">
-      <div class="start-bg-grid"></div>
       <div class="start-content">
-        <div class="start-eyebrow">BLACK OPS TACTICAL VERTICAL SLICE // WEBGL2 PBR</div>
+        <div class="start-eyebrow">BLACK OPS SPECIALIST HQ // VERTICAL SLICE</div>
         <h1 class="start-title">CALL OF <span>NEON</span></h1>
         <p class="start-subtitle">
-          SECTOR 04 LIVE-FIRE KILLHOUSE &nbsp;&bull;&nbsp; SCAR-H REFLEX AR &nbsp;&bull;&nbsp; TALON-X COMBAT DRONES
+          SECTOR 04 BREACH BAY &nbsp;&bull;&nbsp; M4A1 + EOTECH XPS2-1 &nbsp;&bull;&nbsp; TALON COMBAT DRONES
         </p>
 
         <div class="loading-block" id="loading-block">
           <div class="loading-bar-track">
             <div class="loading-bar-fill" id="loading-bar-fill"></div>
           </div>
-          <div class="loading-status" id="loading-status">INITIALIZING RENDER PIPELINE...</div>
+          <div class="loading-status" id="loading-status">INITIALIZING ENGINE...</div>
         </div>
 
         <div class="start-actions hidden" id="start-actions">
           <button id="btn-deploy" class="btn-primary">
-            <span class="btn-glow"></span>
             DEPLOY — PLAY 5S TRAILER HOOK &amp; LIVE FIRE
           </button>
           <div class="secondary-actions">
@@ -163,13 +183,13 @@
 
         <div class="start-controls-grid">
           <div><kbd>W A S D</kbd> Move</div>
-          <div><kbd>SHIFT</kbd> Tactical Sprint</div>
-          <div><kbd>MOUSE</kbd> Look &amp; Aim</div>
+          <div><kbd>SHIFT</kbd> Sprint</div>
+          <div><kbd>MOUSE</kbd> Aim</div>
           <div><kbd>LMB</kbd> Fire</div>
           <div><kbd>RMB</kbd> Aim Down Sights</div>
-          <div><kbd>R</kbd> Tactical Reload</div>
-          <div><kbd>F</kbd> Weapon Inspect</div>
-          <div><kbd>T</kbd> Replay 5s Cutscene</div>
+          <div><kbd>R</kbd> Reload</div>
+          <div><kbd>F</kbd> Inspect</div>
+          <div><kbd>T</kbd> Replay 5s Intro</div>
         </div>
       </div>
     </div>

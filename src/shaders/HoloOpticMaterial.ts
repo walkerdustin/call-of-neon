@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
 /**
- * Authentic Call of Duty: Black Ops 4 / EOTech Reflex Sight Shader.
- * - Crystal-clear anti-reflective glass (zero milky grey haze!)
- * - Curved arch silhouette clipping matching the razor-thin Coyote/ELO hood
- * - Optical-infinity parallax projection so the razor-sharp 1-MOA red dot stays locked on target
+ * Authentic Black Ops 4 / EOTech XPS2-1 Holographic Sight Shader.
+ * Applied directly to Sketchfab EOTech's `red_dot_low_Red_dot_0` internal optical pane:
+ *  - Crystal-clear optical glass (near-zero milky haze!)
+ *  - Authentic BO4 subtle glowing red inner frame trim (like 4k_05_ads_holosight.png)
+ *  - Optical-infinity parallax 1-MOA red dot + razor-thin 65-MOA EOTech segmented circle
  */
 export function createHoloOpticMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -15,7 +16,7 @@ export function createHoloOpticMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uPower: { value: 1.0 },
       uTime: { value: 0.0 },
-      uReticleColor: { value: new THREE.Color(1.0, 0.14, 0.10) }, // Crisp military EOTech laser crimson-red
+      uReticleColor: { value: new THREE.Color(1.0, 0.12, 0.08) },
       uAdsFactor: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
@@ -41,50 +42,49 @@ export function createHoloOpticMaterial(): THREE.ShaderMaterial {
       void main() {
         vec2 c = vUv * 2.0 - 1.0;
 
-        // Curved arch window mask matching OpticCurvedArch cleanly (bottom flat, top curved arch!)
-        float archDist = length(vec2(c.x * 0.96, max(0.0, c.y + 0.18) * 0.92));
-        float archMask = smoothstep(1.02, 0.94, archDist) * smoothstep(-1.0, -0.90, c.y);
-        if (archMask < 0.005) discard;
+        // Actual EOTech red_dot_low_Red_dot_0 UV extents: U in [0.013..0.986], V in [0.165..0.835]
+        // (UV space is already 1:1 uniform square-scaled with the 3.65cm x 2.52cm physical glass!)
+        vec2 normEdge = vec2(abs(c.x) / 0.96, abs(c.y) / 0.66);
+        float edgeDist = max(normEdge.x, normEdge.y);
 
-        // Ultra-subtle optical sapphire AR coating (nearly invisible crystal-clear glass!)
-        float rimSheen = smoothstep(0.72, 1.0, archDist) * 0.10;
-        vec3 glassCol = vec3(0.04, 0.14, 0.18);
-        float glassAlpha = 0.022 + rimSheen;
+        // Subtle anti-reflective sapphire glass coating (crystal clear!)
+        vec3 glassCol = vec3(0.03, 0.08, 0.11);
+        float glassAlpha = 0.02 + smoothstep(0.84, 1.0, edgeDist) * 0.07;
 
-        // Optical infinity parallax shift
-        vec2 viewShift = vec2(vLocalView.x, vLocalView.y) / max(0.3, abs(vLocalView.z));
-        vec2 p = c + viewShift * 0.85;
-        p.x *= 1.55; // Aspect ratio match (0.037 wide x 0.023 tall)
+        // Optical infinity parallax shift (strictly 1:1 isotropic so 65-MOA ring stays a PERFECT circle!)
+        vec2 viewShift = vec2(vLocalView.x, vLocalView.y) / max(0.35, abs(vLocalView.z));
+        vec2 p = c + clamp(viewShift, -0.28, 0.28) * 0.42;
 
         float r = length(p);
         float ang = atan(p.y, p.x);
 
-        // 1. Surgical 1-MOA red dot core (razor crisp, zero mud!)
-        float dotCore = smoothstep(0.038, 0.016, r);
-        float dotMicroGlow = smoothstep(0.085, 0.020, r) * 0.28;
+        // 1. Razor-sharp 1-MOA red dot core
+        float dotCore = smoothstep(0.028, 0.011, r);
+        float dotGlow = smoothstep(0.072, 0.015, r) * 0.30;
 
-        // 2. Authentic EOTech / BO4 razor-thin outer circle (hairline 65-MOA ring)
-        float ring = smoothstep(0.015, 0.005, abs(r - 0.30));
-        // Subtle 4 micro gaps near cardinal tick marks
-        float ringClean = ring * (0.45 + 0.55 * step(0.14, abs(sin(ang * 2.0))));
+        // 2. Authentic EOTech 65-MOA hairline holographic circle (mathematically circular!)
+        float ring = smoothstep(0.015, 0.005, abs(r - 0.25));
+        float ringSeg = ring * (0.58 + 0.42 * step(0.12, abs(sin(ang * 2.0))));
 
-        // 3. Four surgical cardinal ticks (N/S/E/W) right on the ring
-        float tickH = smoothstep(0.012, 0.004, abs(p.y)) * step(0.24, abs(p.x)) * step(abs(p.x), 0.37);
-        float tickV = smoothstep(0.012, 0.004, abs(p.x)) * step(0.24, abs(p.y)) * step(abs(p.y), 0.37);
+        // 3. Four crisp cardinal reticle ticks (N/S/E/W)
+        float tickH = smoothstep(0.012, 0.004, abs(p.y)) * step(0.19, abs(p.x)) * step(abs(p.x), 0.32);
+        float tickV = smoothstep(0.012, 0.004, abs(p.x)) * step(0.19, abs(p.y)) * step(abs(p.y), 0.32);
         float ticks = max(tickH, tickV);
 
+        // Subtle BO4 crimson perimeter indicator tightly hugging the glass frame border (matches 4k_05_ads_holosight!)
+        float borderGlow = smoothstep(0.90, 0.97, edgeDist) * smoothstep(1.02, 0.97, edgeDist) * 0.58;
+
         float flicker = 0.985 + 0.015 * sin(uTime * 55.0);
-        float power = clamp(uPower, 0.0, 1.0) * flicker * archMask;
-        float adsBoost = mix(0.85, 1.35, uAdsFactor);
+        float power = clamp(uPower, 0.0, 1.0) * flicker;
+        float adsBoost = mix(0.9, 1.48, uAdsFactor);
 
-        // Hot white-red core on the center dot so ACES Filmic renders a crisp glowing laser point
-        float reticleMask = clamp(dotCore + ringClean * 0.72 + ticks * 0.78 + dotMicroGlow, 0.0, 1.0);
+        float reticleMask = clamp(dotCore + ringSeg * 0.78 + ticks * 0.82 + dotGlow + borderGlow * 0.6, 0.0, 1.0);
         vec3 laserCol =
-          uReticleColor * (dotCore * 2.8 + dotMicroGlow * 0.9 + ringClean * 1.15 + ticks * 1.25) * adsBoost +
-          vec3(1.0, 0.82, 0.72) * (dotCore * 1.1) * adsBoost;
+          uReticleColor * (dotCore * 3.1 + dotGlow * 0.95 + ringSeg * 1.2 + ticks * 1.3 + borderGlow * 1.55) * adsBoost +
+          vec3(1.0, 0.85, 0.72) * (dotCore * 1.35) * adsBoost;
 
-        vec3 finalCol = mix(glassCol, laserCol, clamp(reticleMask * power * 1.4, 0.0, 1.0));
-        float finalAlpha = clamp((glassAlpha + reticleMask * power * 0.95) * archMask, 0.0, 0.98);
+        vec3 finalCol = mix(glassCol, laserCol, clamp(reticleMask * power * 1.5, 0.0, 1.0));
+        float finalAlpha = clamp(glassAlpha + reticleMask * power * 0.96, 0.0, 0.98);
 
         gl_FragColor = vec4(finalCol, finalAlpha);
       }
