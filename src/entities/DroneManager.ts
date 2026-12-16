@@ -47,7 +47,7 @@ export class DroneManager {
   private readonly vfx: CombatVFX;
   private readonly hatches: THREE.Vector3[];
 
-  // FIXED POOL OF 4 DRONE EYE LIGHTS (ZERO runtime PointLight add/remove -> ZERO shader compilation freezes!)
+  // FIXED POOL OF 8 DRONE EYE LIGHTS (ZERO runtime PointLight add/remove -> ZERO shader compilation freezes!)
   private readonly pooledEyeLights: THREE.PointLight[] = [];
 
   private nextId = 1;
@@ -56,9 +56,10 @@ export class DroneManager {
   waveTargetKills = 6;
   totalKills = 0;
 
-  private waveSpawnQueue = 0;
-  private spawnTimer = 0;
-  private waveBreakTimer = 0;
+  spawnerActive = true;
+  readonly maxActiveDrones = 7;
+  private readonly spawnInterval = 10.0; // 1 new drone every 10s up to max 7 active!
+  private spawnTimer = 10.0;
 
   private readonly laserGeo: THREE.CylinderGeometry;
   private readonly losRay = new THREE.Raycaster();
@@ -80,9 +81,9 @@ export class DroneManager {
     this.vfx = vfx;
     this.hatches = hatches;
 
-    // Pre-allocate 4 fixed drone crimson eye lights permanently in the scene!
-    for (let i = 0; i < 4; i++) {
-      const l = new THREE.PointLight(0xff1e3c, 0, 6.5, 1.8);
+    // Pre-allocate 6 fixed drone crimson eye lights permanently in the scene (supports 6-8 drones cleanly with zero freezes!)
+    for (let i = 0; i < 6; i++) {
+      const l = new THREE.PointLight(0xff1e3c, 0, 6.2, 1.8);
       scene.add(l);
       this.pooledEyeLights.push(l);
     }
@@ -97,7 +98,7 @@ export class DroneManager {
       this.disposeDrone(d);
     }
     this.drones.length = 0;
-    this.waveSpawnQueue = 0;
+    this.spawnerActive = false;
     for (const l of this.pooledEyeLights) l.intensity = 0;
   }
 
@@ -113,34 +114,62 @@ export class DroneManager {
     }
   }
 
-  startWave(waveNum: number, keepExistingHero = false): void {
-    if (!keepExistingHero) {
+  /**
+   * Starts the high-intensity 6-drone Black Ops 4 tactical breach mission:
+   *  - 6 drones active immediately across flanking lanes
+   *  - +1 reinforcement drone drops every 10s (cap: 7 active) until player purges the Catwalk Relay!
+   */
+  startMission(keepExistingCutscene = false): void {
+    if (!keepExistingCutscene) {
       this.clearAll();
     } else {
-      for (const d of this.drones) {
+      for (let i = 0; i < this.drones.length; i++) {
+        const d = this.drones[i];
         d.isCutsceneHero = false;
-        d.fireCooldown = 2.0;
+        d.dropProgress = 1.0;
+        d.laserBeam.visible = false;
+        d.fireCooldown = 1.3 + i * 0.65;
       }
     }
-    this.wave = waveNum;
+    this.wave = 1;
     this.killsInWave = 0;
-    this.waveTargetKills = 4 + waveNum * 2;
-    const alreadyAlive = this.drones.length;
-    this.waveSpawnQueue = Math.max(0, this.waveTargetKills - alreadyAlive);
-    this.spawnTimer = 0.6;
-    this.waveBreakTimer = 0;
+    this.totalKills = 0;
+    this.spawnerActive = true;
+    this.spawnTimer = this.spawnInterval;
 
-    while (this.drones.length < 3 && this.waveSpawnQueue > 0) {
-      this.spawnDrone(false);
-      this.waveSpawnQueue--;
+    // Initial tactical spread across left, center, right-catwalk, and far North positions!
+    const spreadSlots: THREE.Vector3[] = [
+      new THREE.Vector3(0.0, 2.55, -3.4),
+      new THREE.Vector3(-4.6, 2.85, -4.8),
+      new THREE.Vector3(4.8, 3.35, -3.2),
+      new THREE.Vector3(-2.4, 3.65, -8.8),
+      new THREE.Vector3(3.4, 2.45, -8.4),
+      new THREE.Vector3(-6.2, 2.45, 0.2),
+    ];
+
+    let slotIdx = this.drones.length;
+    while (this.drones.length < 6) {
+      const home = spreadSlots[slotIdx % spreadSlots.length];
+      const d = this.spawnDrone(false, slotIdx % this.hatches.length, home);
+      d.fireCooldown = 1.4 + (slotIdx % 6) * 0.55;
+      slotIdx++;
     }
   }
 
-  spawnCutsceneHeroDrone(): DroneUnit {
+  disableSpawner(): void {
+    this.spawnerActive = false;
+  }
+
+  /** Spawns 3 aggressive ambush drones for the 5-second Trailer Hook Cutscene! */
+  spawnCutsceneSwarm(): DroneUnit[] {
     this.clearAll();
-    const drone = this.spawnDrone(true, 0, new THREE.Vector3(0, 2.42, -3.5));
-    drone.dropProgress = 0;
-    return drone;
+    const lead = this.spawnDrone(true, 0, new THREE.Vector3(0.0, 2.45, -2.6));
+    const flankL = this.spawnDrone(true, 1, new THREE.Vector3(-4.4, 3.05, -5.0));
+    const flankR = this.spawnDrone(true, 2, new THREE.Vector3(4.5, 3.15, -4.6));
+    lead.dropProgress = 0;
+    flankL.dropProgress = 0;
+    flankR.dropProgress = 0;
+    return [lead, flankL, flankR];
   }
 
   spawnDrone(isCutsceneHero = false, forcedHatchIdx?: number, forcedHome?: THREE.Vector3): DroneUnit {
@@ -331,24 +360,22 @@ export class DroneManager {
     losMeshes: THREE.Object3D[],
     combatActive: boolean,
     onPlayerDamaged: (amount: number) => void,
-    onWaveCleared: (nextWave: number) => void
+    onAllDronesCleared: () => void
   ): void {
     let anyDroneSeesPlayer = false;
     if (combatActive) {
-      if (this.waveSpawnQueue > 0 && this.drones.length < 4) {
+      if (this.spawnerActive) {
         this.spawnTimer -= dt;
         if (this.spawnTimer <= 0) {
-          this.spawnDrone(false);
-          this.waveSpawnQueue--;
-          this.spawnTimer = 1.6;
+          this.spawnTimer = this.spawnInterval;
+          if (this.drones.length < this.maxActiveDrones) {
+            const spawned = this.spawnDrone(false);
+            this.vfx.spawnImpact(spawned.hatchStart, new THREE.Vector3(0, -1, 0), true);
+            this.audio.playSpatial('drone_lockon', spawned.hatchStart, playerPos, playerRight, 0.45, 0.85);
+          }
         }
-      } else if (this.waveSpawnQueue === 0 && this.drones.length === 0) {
-        this.waveBreakTimer += dt;
-        if (this.waveBreakTimer >= 2.2) {
-          const nextW = this.wave + 1;
-          this.startWave(nextW, false);
-          onWaveCleared(nextW);
-        }
+      } else if (this.drones.length === 0) {
+        onAllDronesCleared();
       }
     }
 
@@ -449,7 +476,7 @@ export class DroneManager {
             this.aimDroneLaser(d, aimPt, pulse * 0.85);
 
             if (d.fireCooldown <= 0) {
-              d.fireCooldown = 3.0 + Math.random() * 2.2;
+              d.fireCooldown = 2.4 + Math.random() * 1.8;
               d.lockTimer = 0;
               d.laserBeam.visible = false;
 
@@ -458,13 +485,13 @@ export class DroneManager {
               else eyeWorld.set(0, -0.02, 0.45).applyMatrix4(d.root.matrixWorld);
 
               const shotTarget = playerPos.clone().add(
-                new THREE.Vector3((Math.random() - 0.5) * 0.85, -0.18 + (Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.45)
+                new THREE.Vector3((Math.random() - 0.5) * 0.72, -0.14 + (Math.random() - 0.5) * 0.36, (Math.random() - 0.5) * 0.36)
               );
               this.vfx.spawnTracer(eyeWorld, shotTarget, true);
-              this.audio.playSpatial('drone_fire', d.position, playerPos, playerRight, 0.72);
+              this.audio.playSpatial('drone_fire', d.position, playerPos, playerRight, 0.76);
 
-              if (Math.random() < 0.56) {
-                onPlayerDamaged(12);
+              if (Math.random() < 0.64) {
+                onPlayerDamaged(14);
               }
             }
           } else {

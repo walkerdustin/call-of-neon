@@ -121,15 +121,56 @@ async function bootstrap() {
   let shotsFired = 0;
   let shotsHit = 0;
 
+  // 3-Stage Tactical Mission Loop:
+  // 0 = Reach & Activate NORTH SECURITY OVERRIDE (6 drones + 1 every 10s up to 7!)
+  // 1 = Climb East Catwalk Stairs & Purge CATWALK DRONE RELAY (disables drone spawner!)
+  // 2 = Clear remaining drones in Sector 04 -> 3 = Mission Complete!
+  let missionStage: 0 | 1 | 2 | 3 = 0;
+  const startTitleEl = document.querySelector('.start-title') as HTMLElement;
+  const startSubEl = document.querySelector('.start-subtitle') as HTMLElement;
+
+  const setMissionStage = (stage: 0 | 1 | 2 | 3) => {
+    missionStage = stage;
+    const tNorth = level.objectiveTerminals.find((t) => t.id === 'override_north');
+    const tCat = level.objectiveTerminals.find((t) => t.id === 'relay_catwalk');
+    if (tNorth) tNorth.setState(stage === 0 ? 'active' : 'done');
+    if (tCat) tCat.setState(stage === 1 ? 'active' : stage >= 2 ? 'done' : 'idle');
+  };
+
+  const getActiveTerminal = () => {
+    if (missionStage === 0) return level.objectiveTerminals.find((t) => t.id === 'override_north') ?? null;
+    if (missionStage === 1) return level.objectiveTerminals.find((t) => t.id === 'relay_catwalk') ?? null;
+    return null;
+  };
+
+  const endRunOverlay = (victory: boolean) => {
+    gameStarted = false;
+    mouseFire = false;
+    mouseAim = false;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    const acc = shotsFired > 0 ? Math.round((shotsHit / shotsFired) * 100) : 0;
+    startTitleEl.innerHTML = victory
+      ? `SECTOR <span>CLEARED</span>`
+      : `OPERATOR <span>KIA</span>`;
+    startSubEl.textContent = victory
+      ? `MISSION COMPLETE • SCORE ${score} • ACCURACY ${acc}% • DRONES DESTROYED ${drones.totalKills}`
+      : `OVERRUN BY TALON SWARM • USE COVER [C], CATWALK STAIRS & STIM [X] • SCORE ${score}`;
+    btnDeploy.textContent = 'REDEPLOY — PLAY 5S TRAILER HOOK';
+    btnSkipIntro.textContent = 'REDEPLOY DIRECTLY TO COMBAT';
+    startScreen.classList.remove('hidden');
+  };
+
   const cutscene = new TrailerCutscene(
     audio,
     level,
     weapon,
     drones,
+    vfx,
     player,
     postfx,
     () => {
-      drones.startWave(1, true);
+      setMissionStage(0);
+      drones.startMission(true);
     }
   );
 
@@ -158,6 +199,7 @@ async function bootstrap() {
     requestLock();
 
     if (withCutscene) {
+      setMissionStage(0);
       cutscene.start();
     } else {
       cutscene.abortToGameplay();
@@ -165,7 +207,9 @@ async function bootstrap() {
       level.setAllLightsPower(1.0);
       player.resetToSpawn();
       weapon.refillAmmo();
-      drones.startWave(1, false);
+      weapon.setActiveWeaponImmediate('rifle');
+      setMissionStage(0);
+      drones.startMission(false);
     }
   };
 
@@ -190,7 +234,17 @@ async function bootstrap() {
     fireOnce: () => fireWeapon(),
     switchWeapon: (id: 'rifle' | 'pistol') => weapon.setActiveWeaponImmediate(id),
     setCrouch: (on: boolean) => player.setCrouch(on),
-    teleport: (x: number, z: number, yaw = 0, pitch = 0) => player.teleport(x, z, yaw, pitch),
+    teleport: (x: number, z: number, yaw = 0, pitch = 0, floorY = 0) => player.teleport(x, z, yaw, pitch, floorY),
+    activateObjective: () => {
+      if (missionStage === 0) {
+        setMissionStage(1);
+        hud.showScorePopup('+250 OVERRIDE');
+      } else if (missionStage === 1) {
+        setMissionStage(2);
+        drones.disableSpawner();
+        hud.showScorePopup('+300 SPAWNER PURGED');
+      }
+    },
     restockAmmo: () => {
       if (weapon.restockAllAmmo()) hud.showToast('AMMO RESTOCKED', 1.5);
     },
@@ -200,6 +254,8 @@ async function bootstrap() {
       weapon: weapon.activeWeapon,
       ammo: weapon.ammo,
       reserve: weapon.reserve,
+      dronesAlive: drones.drones.length,
+      missionStage,
     }),
     setCleanTrailerMode: (on: boolean) => {
       cleanTrailerMode = on;
@@ -229,9 +285,9 @@ async function bootstrap() {
     if (!pointerLocked) requestLock();
     if (e.button === 0) {
       mouseFire = true;
-      // Semi-auto sidearm fires crisply on click!
+      // Semi-auto sidearm uses CoD trigger input buffering -> silky, 100% consistent rapid spam!
       if (!cutscene.active && !weapon.isFullAuto()) {
-        fireWeapon();
+        weapon.queueSemiAutoShot();
       }
     }
     if (e.button === 2) mouseAim = true;
@@ -257,6 +313,29 @@ async function bootstrap() {
     if (e.code === 'Digit2') weapon.switchWeapon('pistol');
     if (e.code === 'KeyQ' && !e.repeat) weapon.toggleWeapon();
     if (e.code === 'KeyE' && !e.repeat && !cutscene.active) {
+      // 1. Check Active Mission Objective Terminal first!
+      const activeTerm = getActiveTerminal();
+      if (activeTerm && player.position.distanceTo(activeTerm.position) <= 3.0) {
+        audio.play('cutscene_visor', 0.9, 1.15);
+        audio.play('ammo_restock', 0.7, 1.25);
+        if (missionStage === 0) {
+          score += 250;
+          setMissionStage(1);
+          hud.showScorePopup('+250 SECURITY OVERRIDE');
+          hud.showToast('NEXT: CLIMB EAST STAIRS TO CATWALK RELAY', 2.4);
+          return;
+        }
+        if (missionStage === 1) {
+          score += 300;
+          setMissionStage(2);
+          drones.disableSpawner();
+          hud.showScorePopup('+300 DRONE GRID PURGED');
+          hud.showToast('REINFORCEMENTS DISABLED — CLEAR ALL DRONES', 2.4);
+          return;
+        }
+      }
+
+      // 2. Check West Ammo Resupply Station!
       const distToAmmo = Math.hypot(
         player.position.x - level.ammoStationPos.x,
         player.position.z - level.ammoStationPos.z
@@ -402,20 +481,25 @@ async function bootstrap() {
         elapsedTime,
         worldCamera,
         level.colliders,
+        level.walkableSurfaces,
         weapon.adsAmount,
         !inLiveCombat
       );
 
       timeSinceDamage += dt;
-      // Taking real cover behind pillars/barriers speeds up tactical health recovery!
-      const regenDelay = drones.playerInCover ? 1.8 : 3.6;
-      const regenRate = drones.playerInCover ? 48 : 26;
+      // Taking real cover behind pillars/barriers/catwalk speeds up tactical health recovery!
+      const regenDelay = drones.playerInCover ? 1.8 : 4.2;
+      const regenRate = drones.playerInCover ? 44 : 18;
       if (timeSinceDamage > regenDelay && playerHp < maxHp) {
         playerHp = Math.min(maxHp, playerHp + dt * regenRate);
       }
 
-      if (inLiveCombat && mouseFire && weapon.isFullAuto()) {
-        fireWeapon();
+      if (inLiveCombat) {
+        if (weapon.isFullAuto()) {
+          if (mouseFire) fireWeapon();
+        } else if (weapon.consumeBufferedShot()) {
+          fireWeapon();
+        }
       }
     }
 
@@ -437,18 +521,26 @@ async function bootstrap() {
       level.losMeshes,
       inLiveCombat,
       (dmg) => {
-        playerHp = Math.max(15, playerHp - dmg);
+        playerHp = Math.max(0, playerHp - dmg);
         timeSinceDamage = 0;
         hud.triggerDamageFlash();
-        player.addScreenShake(0.020);
-        postfx.setChromaticPulse(0.65);
+        player.addScreenShake(0.022);
+        postfx.setChromaticPulse(0.68);
         setTimeout(() => {
           if (!cutscene.active) postfx.setChromaticPulse(0);
         }, 120);
+        if (playerHp <= 0 && inLiveCombat) {
+          audio.play('drone_explode', 0.85, 0.72);
+          endRunOverlay(false);
+        }
       },
-      (nextWave) => {
-        hud.showScorePopup(`WAVE ${nextWave} INCOMING`);
-        audio.play('cutscene_visor', 0.72);
+      () => {
+        if (missionStage === 2 && inLiveCombat) {
+          setMissionStage(3);
+          score += 500;
+          audio.play('kill_confirm', 0.95, 0.92);
+          endRunOverlay(true);
+        }
       }
     );
 
@@ -458,6 +550,19 @@ async function bootstrap() {
       worldCamera.position.x - level.ammoStationPos.x,
       worldCamera.position.z - level.ammoStationPos.z
     );
+    const activeTerm = getActiveTerminal();
+    const nearObjective = activeTerm ? worldCamera.position.distanceTo(activeTerm.position) <= 3.0 : false;
+
+    const objectiveTitle =
+      missionStage === 0
+        ? 'Push cover-to-cover: Activate North Security Override [E]'
+        : missionStage === 1
+          ? 'Climb East stairs: Purge Catwalk Drone Relay [E]'
+          : 'Spawner disabled — Eliminate remaining drones';
+    const objectiveCounterText =
+      missionStage < 2
+        ? `${drones.drones.length} HOSTILES`
+        : `${drones.drones.length} LEFT`;
 
     hud.update(
       dt,
@@ -473,12 +578,15 @@ async function bootstrap() {
         inCover: drones.playerInCover,
         nearAmmoStation: distToAmmo <= 3.4,
         needsAmmo: weapon.needsAmmoRestock(),
+        objectiveTitle,
+        objectiveCounterText,
+        activeObjectivePos: activeTerm ? activeTerm.position : null,
+        activeObjectiveLabel: activeTerm ? activeTerm.label : '',
+        nearObjective,
         score,
         shotsFired,
         shotsHit,
-        wave: drones.wave,
-        killsInWave: drones.killsInWave,
-        waveTarget: drones.waveTargetKills,
+        wave: missionStage + 1,
         fps: fpsSmooth,
       },
       drones.drones,

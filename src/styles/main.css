@@ -606,6 +606,45 @@ body.trailer-clean #perf-readout {
 }
 #center-prompt.visible { opacity: 1; }
 
+/* 3D World-Projected Tactical Objective Waypoint Diamond (BO4 Gold!) */
+#objective-waypoint {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+  z-index: 25;
+}
+#objective-waypoint.hidden { display: none; }
+.obj-diamond {
+  width: 14px;
+  height: 14px;
+  background: var(--bo4-yellow);
+  border: 2px solid #0e1013;
+  transform: rotate(45deg);
+  box-shadow: 0 0 12px rgba(242, 192, 22, 0.85);
+}
+.obj-wp-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--bo4-yellow);
+  background: rgba(10, 12, 15, 0.78);
+  padding: 1px 6px;
+  border: 1px solid rgba(242, 192, 22, 0.45);
+  white-space: nowrap;
+}
+.obj-wp-dist {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #edf0f4;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
 #perf-readout {
   position: absolute;
   top: 12px;

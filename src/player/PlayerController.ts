@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { AudioManager } from '../engine/AudioManager';
 
+export interface WalkableSurface {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  getY: (x: number, z: number) => number;
+}
+
 export interface PlayerMoveSnapshot {
   sprinting: boolean;
   crouching: boolean;
@@ -16,7 +24,6 @@ export class PlayerController {
   yaw = 0;
   pitch = 0.02;
 
-  // Real Call of Duty persistent camera climb + snappy recoil kick & roll punch!
   private recoilKickPitch = 0;
   private recoilKickYaw = 0;
   private recoilKickRoll = 0;
@@ -32,24 +39,28 @@ export class PlayerController {
   private lastStepHalf = 0;
 
   private readonly standEyeHeight = 1.68;
-  private readonly crouchEyeHeight = 0.96; // Drops cleanly below 1.18m Jersey barriers & shields!
+  private readonly crouchEyeHeight = 0.96;
   private currentEyeHeight = 1.68;
   private feetY = 0;
 
-  private readonly radius = 0.44;
-  private readonly walkSpeed = 5.0;
-  private readonly sprintSpeed = 7.5;
-  private readonly crouchSpeed = 2.75;
-  private readonly adsSpeed = 2.85;
+  private readonly radius = 0.42;
+  private readonly walkSpeed = 5.2;
+  private readonly sprintSpeed = 7.8;
+  private readonly crouchSpeed = 2.9;
+  private readonly adsSpeed = 2.95;
 
   private readonly audio: AudioManager;
 
   constructor(audio: AudioManager) {
     this.audio = audio;
 
+    // Bind C (toggle) and V (hold) for crouch — NEVER Ctrl, which triggers Chrome's Ctrl+W tab close!
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyC' && !e.repeat) {
         this.crouchToggled = !this.crouchToggled;
+      }
+      if (e.code === 'Space' || e.code === 'Tab') {
+        e.preventDefault();
       }
       this.keys.add(e.code);
     });
@@ -81,11 +92,13 @@ export class PlayerController {
     this.crouchToggled = on;
   }
 
-  teleport(x: number, z: number, yaw = 0, pitch = 0): void {
+  teleport(x: number, z: number, yaw = 0, pitch = 0, floorY = 0): void {
+    this.feetY = floorY;
     this.position.set(x, this.feetY + this.currentEyeHeight, z);
     this.velocity.set(0, 0, 0);
     this.yaw = yaw;
     this.pitch = pitch;
+    this.grounded = true;
   }
 
   applyMouseDelta(dx: number, dy: number, adsAmount: number): void {
@@ -102,16 +115,30 @@ export class PlayerController {
     this.timeSinceShot = 0;
     this.pitch = THREE.MathUtils.clamp(this.pitch + pitchClimb * 0.55, -1.38, 1.38);
     this.yaw += yawDrift * 0.65;
-    this.pendingRecoveryPitch = Math.min(0.18, this.pendingRecoveryPitch + pitchClimb * 0.42);
+    this.pendingRecoveryPitch = Math.min(0.20, this.pendingRecoveryPitch + pitchClimb * 0.44);
 
-    this.recoilKickPitch = Math.min(0.16, this.recoilKickPitch + pitchClimb * 0.72);
+    this.recoilKickPitch = Math.min(0.18, this.recoilKickPitch + pitchClimb * 0.78);
     this.recoilKickYaw = THREE.MathUtils.clamp(this.recoilKickYaw + yawDrift * 0.5, -0.08, 0.08);
-    this.recoilKickRoll = THREE.MathUtils.clamp(this.recoilKickRoll + rollPunch, -0.055, 0.055);
-    this.shakeIntensity = Math.min(0.024, this.shakeIntensity + 0.0085);
+    this.recoilKickRoll = THREE.MathUtils.clamp(this.recoilKickRoll + rollPunch, -0.06, 0.06);
+    this.shakeIntensity = Math.min(0.026, this.shakeIntensity + 0.009);
   }
 
   addScreenShake(amount: number): void {
-    this.shakeIntensity = Math.min(0.045, this.shakeIntensity + amount);
+    this.shakeIntensity = Math.min(0.048, this.shakeIntensity + amount);
+  }
+
+  private sampleGroundY(x: number, z: number, curFeetY: number, surfaces: WalkableSurface[]): number {
+    let bestY = 0;
+    for (const s of surfaces) {
+      if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
+        const sy = s.getY(x, z);
+        // Allow stepping smoothly up stairs/ramps up to +0.62m above current feet!
+        if (sy <= curFeetY + 0.62 && sy > bestY) {
+          bestY = sy;
+        }
+      }
+    }
+    return bestY;
   }
 
   update(
@@ -119,6 +146,7 @@ export class PlayerController {
     time: number,
     camera: THREE.PerspectiveCamera,
     colliders: THREE.Box3[],
+    walkableSurfaces: WalkableSurface[],
     adsAmount: number,
     controlsLocked: boolean
   ): PlayerMoveSnapshot {
@@ -129,8 +157,8 @@ export class PlayerController {
     this.recoilKickRoll = THREE.MathUtils.lerp(this.recoilKickRoll, 0, Math.min(1, dt * 13));
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 0.095);
 
-    if (this.timeSinceShot > 0.14 && this.pendingRecoveryPitch > 0.0005) {
-      const rec = this.pendingRecoveryPitch * Math.min(1, dt * 6.5);
+    if (this.timeSinceShot > 0.13 && this.pendingRecoveryPitch > 0.0005) {
+      const rec = this.pendingRecoveryPitch * Math.min(1, dt * 7.2);
       this.pitch = THREE.MathUtils.clamp(this.pitch - rec, -1.38, 1.38);
       this.pendingRecoveryPitch -= rec;
     }
@@ -138,7 +166,8 @@ export class PlayerController {
     let forwardIn = 0;
     let rightIn = 0;
     let sprinting = false;
-    let crouching = this.forcedCrouch || this.crouchToggled || this.keys.has('ControlLeft');
+    // C (toggle) or V (hold) — zero Ctrl+W browser conflict!
+    let crouching = this.forcedCrouch || this.crouchToggled || this.keys.has('KeyV');
 
     if (!controlsLocked) {
       if (this.keys.has('KeyW')) forwardIn += 1;
@@ -159,14 +188,14 @@ export class PlayerController {
           this.crouchToggled = false;
           this.forcedCrouch = false;
         } else {
-          this.velocity.y = 5.4;
+          this.velocity.y = 5.6;
           this.grounded = false;
         }
       }
     }
 
     const targetEye = crouching ? this.crouchEyeHeight : this.standEyeHeight;
-    this.currentEyeHeight = THREE.MathUtils.lerp(this.currentEyeHeight, targetEye, Math.min(1, dt * 13));
+    this.currentEyeHeight = THREE.MathUtils.lerp(this.currentEyeHeight, targetEye, Math.min(1, dt * 14));
 
     const wishDir = new THREE.Vector3();
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -181,24 +210,40 @@ export class PlayerController {
         : this.walkSpeed;
     const maxSpeed = THREE.MathUtils.lerp(baseSpeed, Math.min(baseSpeed, this.adsSpeed), adsAmount);
 
-    const accel = this.grounded ? 14.0 : 4.5;
+    const accel = this.grounded ? 14.5 : 5.0;
     this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, wishDir.x * maxSpeed, Math.min(1, dt * accel));
     this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, wishDir.z * maxSpeed, Math.min(1, dt * accel));
-    this.velocity.y -= 15.5 * dt;
+    this.velocity.y -= 16.0 * dt;
 
-    this.moveWithCollisions(this.velocity.x * dt, 0, colliders);
-    this.moveWithCollisions(0, this.velocity.z * dt, colliders);
+    this.moveWithCollisions(this.velocity.x * dt, 0, colliders, walkableSurfaces);
+    this.moveWithCollisions(0, this.velocity.z * dt, colliders, walkableSurfaces);
 
-    this.feetY += this.velocity.y * dt;
-    if (this.feetY <= 0) {
-      this.feetY = 0;
+    // Walkable stairs & elevated catwalk vertical ground tracking!
+    const groundY = this.sampleGroundY(this.position.x, this.position.z, this.feetY, walkableSurfaces);
+    const wasGrounded = this.grounded;
+
+    if (this.grounded && this.velocity.y <= 0 && Math.abs(groundY - this.feetY) <= 0.55) {
+      // Glide cleanly up & down stairs without bouncing!
+      this.feetY = THREE.MathUtils.lerp(this.feetY, groundY, Math.min(1, dt * 26));
       this.velocity.y = 0;
       this.grounded = true;
+    } else {
+      this.feetY += this.velocity.y * dt;
+      if (this.feetY <= groundY) {
+        if (!wasGrounded && this.velocity.y < -3.5) {
+          this.audio.playFootstep(true);
+          this.addScreenShake(0.008);
+        }
+        this.feetY = groundY;
+        this.velocity.y = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
+      }
     }
-    this.position.y = this.feetY + this.currentEyeHeight;
 
-    // Loose outer safety clamp (colliders enforce exact non-square walls & West Ammo Alcove!)
-    this.position.x = THREE.MathUtils.clamp(this.position.x, -11.3, 9.3);
+    this.position.y = this.feetY + this.currentEyeHeight;
+    this.position.x = THREE.MathUtils.clamp(this.position.x, -11.3, 9.45);
     this.position.z = THREE.MathUtils.clamp(this.position.z, -13.4, 12.8);
 
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
@@ -251,11 +296,17 @@ export class PlayerController {
     };
   }
 
-  private moveWithCollisions(dx: number, dz: number, colliders: THREE.Box3[]): void {
+  private moveWithCollisions(
+    dx: number,
+    dz: number,
+    colliders: THREE.Box3[],
+    surfaces: WalkableSurface[]
+  ): void {
     const nextX = this.position.x + dx;
     const nextZ = this.position.z + dz;
-    const lowY = this.feetY + 0.15;
-    const highY = this.feetY + this.currentEyeHeight + 0.12;
+    const nextGroundY = this.sampleGroundY(nextX, nextZ, this.feetY, surfaces);
+    const lowY = Math.max(this.feetY, nextGroundY) + 0.35;
+    const highY = Math.max(this.feetY, nextGroundY) + this.currentEyeHeight + 0.12;
 
     for (const box of colliders) {
       if (highY < box.min.y || lowY > box.max.y) continue;

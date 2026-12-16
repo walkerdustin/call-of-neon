@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LoadedAssets, PhotoscannedPropKey } from '../engine/AssetLoader';
+import type { WalkableSurface } from '../player/PlayerController';
 import { createVolumetricBeamMaterial } from '../shaders/VolumetricBeamMaterial';
 
 export interface FloodlightBank {
@@ -16,16 +17,25 @@ export interface MinimapRect {
   z: number;
   w: number;
   d: number;
-  kind: 'pillar' | 'cover' | 'wall';
+  kind: 'pillar' | 'cover' | 'wall' | 'stairs';
+}
+
+export interface ObjectiveTerminal {
+  id: 'override_north' | 'relay_catwalk';
+  label: string;
+  position: THREE.Vector3;
+  setState: (state: 'idle' | 'active' | 'done') => void;
 }
 
 export interface KillhouseData {
   group: THREE.Group;
   colliders: THREE.Box3[];
+  walkableSurfaces: WalkableSurface[];
   losMeshes: THREE.Object3D[];
   shootableMeshes: THREE.Object3D[];
   droneHatches: THREE.Vector3[];
   ammoStationPos: THREE.Vector3;
+  objectiveTerminals: ObjectiveTerminal[];
   minimapRects: MinimapRect[];
   lightBanks: FloodlightBank[];
   emergencyLight: THREE.PointLight;
@@ -139,9 +149,11 @@ function makeSoftDustTexture(): THREE.CanvasTexture {
 export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): KillhouseData {
   const group = new THREE.Group();
   const colliders: THREE.Box3[] = [];
+  const walkableSurfaces: WalkableSurface[] = [];
   const losMeshes: THREE.Object3D[] = [];
   const shootableMeshes: THREE.Object3D[] = [];
   const droneHatches: THREE.Vector3[] = [];
+  const objectiveTerminals: ObjectiveTerminal[] = [];
   const lightBanks: FloodlightBank[] = [];
   const minimapRects: MinimapRect[] = [];
 
@@ -457,12 +469,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   group.add(ceiling);
 
   // --- A. NORTH WALL (Far Security Control Room end, Z = -14.0) ---
-  addBox(17.5, H, 0.8, 0, H / 2, -14.2, concreteWallMat, { collide: true });
+  addBox(19.6, H, 0.8, 0.2, H / 2, -14.2, concreteWallMat, { collide: true });
 
-  // 45° Chamfered NW & NE Angled Concrete Corner Bulkheads (destroys shoebox 90° corners!)
+  // 45° Chamfered NW Concrete Corner Bulkhead (leave NE landing clear for the North Catwalk Staircase!)
   addBox(4.8, H, 0.7, -7.8, H / 2, -12.3, concreteWallMat, { collide: true, rotY: Math.PI / 4 });
-  addBox(4.8, H, 0.7, 8.2, H / 2, -12.3, concreteWallMat, { collide: true, rotY: -Math.PI / 4 });
-  // Vertical architectural dark steel trim strips flanking chamfers
   addBox(0.35, H, 0.35, -6.2, H / 2, -13.7, darkSteelMat);
   addBox(0.35, H, 0.35, 6.6, H / 2, -13.7, darkSteelMat);
 
@@ -490,64 +500,131 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   // Armored ballistic glass top viewing strip above the shield wall
   addBox(0.10, 1.05, 3.0, -8.0, 3.05, 2.7, ballisticGlassMat, { los: false });
 
-  // --- C. SOUTH RECESSED STAGING VESTIBULE (Entry Corridor with 45° Angled Funnels — NOT square!) ---
-  // Angled SW & SE corner funnels narrowing from Main Bay down to the Spawn Vestibule!
+  // --- C. SOUTH RECESSED STAGING VESTIBULE (Entry Corridor with Angled Funnels — clear landing for SE Catwalk Stairs!) ---
   addBox(4.8, H, 0.7, -7.2, H / 2, 8.6, concreteWallMat, { collide: true, rotY: -Math.PI / 4 });
-  addBox(5.2, H, 0.7, 7.8, H / 2, 8.6, concreteWallMat, { collide: true, rotY: Math.PI / 4 });
-  // Vestibule side walls (X = ±5.6, Z = 9.5..13.5) and South Back Wall (Z = 13.4)
+  addBox(4.4, H, 0.7, 8.2, H / 2, 10.6, concreteWallMat, { collide: true, rotY: Math.PI / 4 });
+  // Vestibule side walls & South Back Wall
   addBox(0.7, H, 4.4, -5.7, H / 2, 11.4, concreteWallMat, { collide: true });
-  addBox(0.7, H, 4.4, 6.1, H / 2, 11.4, concreteWallMat, { collide: true });
-  addBox(12.8, H, 0.8, 0.2, H / 2, 13.5, concreteWallMat, { collide: true });
-  // Vestibule low ceiling soffit (3.6m headroom -> dramatic decompression when stepping out into the 7.6m breach bay!)
-  addBox(11.8, 0.45, 4.2, 0.2, 3.9, 11.4, darkSteelMat);
-  // Vestibule wood slat side accents
+  addBox(0.7, H, 3.2, 6.6, H / 2, 12.2, concreteWallMat, { collide: true });
+  addBox(13.2, H, 0.8, 0.4, H / 2, 13.5, concreteWallMat, { collide: true });
+  addBox(12.2, 0.45, 4.2, 0.4, 3.9, 11.4, darkSteelMat);
   addBox(0.12, 2.0, 3.6, -5.3, 2.1, 11.3, woodSlatMat);
-  addBox(0.12, 2.0, 3.6, 5.7, 2.1, 11.3, crimsonWallMat);
+  addBox(0.12, 2.0, 2.6, 6.2, 2.1, 12.1, crimsonWallMat);
 
-  // --- D. EAST WALL + RAISED TACTICAL OBSERVATION CATWALK MEZZANINE (X = +9.8) ---
-  addBox(0.8, H, 20.4, 10.0, H / 2, -1.6, concreteWallMat, { collide: true });
-  addBox(0.14, 2.7, 19.6, 9.54, 1.35, -1.6, corrugatedDarkMat);
-  addBox(0.12, 3.4, 19.6, 9.55, 4.5, -1.6, crimsonWallMat);
-  addBox(0.18, 0.16, 19.6, 9.52, 2.75, -1.6, darkSteelMat);
+  // --- D. EAST WALL + CLIMBABLE DUAL-STAIR OBSERVATION CATWALK MEZZANINE (X = +7.3..+9.6, Y = 3.25m!) ---
+  addBox(0.8, H, 24.4, 10.0, H / 2, -2.0, concreteWallMat, { collide: true });
+  addBox(0.14, 2.7, 23.6, 9.54, 1.35, -2.0, corrugatedDarkMat);
+  addBox(0.12, 3.4, 23.6, 9.55, 4.5, -2.0, crimsonWallMat);
+  addBox(0.18, 0.16, 23.6, 9.52, 2.75, -2.0, darkSteelMat);
 
-  // Signature BO4 triple crisp white architectural vertical stripes on East Wall
   for (const sz of [-7.0, 1.8]) {
     for (let s = 0; s < 3; s++) {
       addBox(0.06, 5.4, 0.14, 9.48, 3.1, sz + s * 0.28, stripeWhiteMat);
     }
   }
 
-  // Raised Steel Observation Catwalk Mezzanine along East Flank (Y = 3.25m, X = 7.4..9.6, Z = -9.8..+4.2)
-  addBox(2.3, 0.22, 14.0, 8.45, 3.25, -2.8, darkSteelMat, { castShadow: false });
-  addBox(0.14, 0.22, 14.0, 7.32, 3.32, -2.8, hazardMat); // Catwalk edge safety stripe!
-  // Catwalk safety handrails + vertical balusters
-  addBox(0.06, 0.06, 14.0, 7.34, 4.30, -2.8, gunmetalSteelMat);
-  addBox(0.05, 0.05, 14.0, 7.34, 3.82, -2.8, gunmetalSteelMat);
-  for (let pz = -9.6; pz <= 4.2; pz += 1.72) {
-    addBox(0.06, 1.05, 0.06, 7.34, 3.78, pz, gunmetalSteelMat);
-  }
-  // Structural steel support columns holding up the Catwalk (creates shaded tactical right-flank walkway underneath!)
-  for (const cz of [-9.4, -4.6, 0.2, 4.0]) {
-    addBox(0.28, 3.25, 0.28, 7.42, 1.625, cz, darkSteelMat, { collide: true, castShadow: false });
-    addBox(0.42, 0.10, 0.42, 7.42, 0.05, cz, gunmetalSteelMat); // Bolted floor baseplate!
-  }
-  // Diagonal steel truss cross-bracing under catwalk end
-  addBox(0.10, 0.10, 3.6, 8.45, 1.65, -9.4, gunmetalSteelMat, { rotX: Math.PI / 4 });
-  addBox(0.10, 0.10, 3.6, 8.45, 1.65, 4.0, gunmetalSteelMat, { rotX: -Math.PI / 4 });
+  // Elevated Steel Catwalk Deck (Z = -7.6 .. +4.1, Y = 3.25m — 100% WALKABLE!)
+  const CATWALK_Y = 3.25;
+  addBox(2.3, 0.22, 11.7, 8.45, CATWALK_Y - 0.11, -1.75, darkSteelMat, { castShadow: false });
+  addBox(0.14, 0.22, 11.7, 7.32, CATWALK_Y - 0.06, -1.75, hazardMat);
+  walkableSurfaces.push({
+    minX: 7.20,
+    maxX: 9.60,
+    minZ: -7.65,
+    maxZ: 4.15,
+    getY: () => CATWALK_Y,
+  });
+  minimapRects.push({ x: 8.45, z: -1.75, w: 2.2, d: 11.7, kind: 'stairs' });
 
-  // Under-catwalk Server / Comms Cabinets (gives rich military tech density + extra flank cover!)
-  for (let i = 0; i < 3; i++) {
-    const cz = -7.8 + i * 1.45;
+  // Catwalk Safety Railings + TWO Waist-High Armored Ballistic Cover Parapets UP ON THE CATWALK!
+  addBox(0.06, 0.06, 11.7, 7.34, CATWALK_Y + 1.06, -1.75, gunmetalSteelMat);
+  addBox(0.05, 0.05, 11.7, 7.34, CATWALK_Y + 0.56, -1.75, gunmetalSteelMat);
+  for (let pz = -7.4; pz <= 4.0; pz += 1.62) {
+    addBox(0.06, 1.08, 0.06, 7.34, CATWALK_Y + 0.54, pz, gunmetalSteelMat);
+  }
+  // Waist-high solid armored parapet shields on the catwalk (real high-ground crouch cover that breaks drone LOS!)
+  addBox(0.16, 1.08, 3.2, 7.42, CATWALK_Y + 0.54, -4.6, darkSteelMat, { collide: true, los: true });
+  addBox(0.20, 0.08, 3.22, 7.42, CATWALK_Y + 1.08, -4.6, gunmetalSteelMat);
+  addBox(0.16, 1.08, 3.0, 7.42, CATWALK_Y + 0.54, 1.4, darkSteelMat, { collide: true, los: true });
+  addBox(0.20, 0.08, 3.02, 7.42, CATWALK_Y + 1.08, 1.4, gunmetalSteelMat);
+  // Subtle knee-high lip collider on middle catwalk rail gap so you stay safely on catwalk unless you jump over!
+  addBox(0.14, 0.72, 2.8, 7.34, CATWALK_Y + 0.36, -1.6, gunmetalSteelMat, { collide: true, los: false });
+
+  // BUILD BOTH CLIMBABLE INDUSTRIAL STEEL STAIRCASES (South Ascent + North Descent -> Full 360° Vertical Flank Loop!)
+  const buildCatwalkStairs = (zBottom: number, zTop: number) => {
+    const steps = 14;
+    const totalLen = Math.abs(zTop - zBottom);
+    const stepDepth = totalLen / steps;
+    const stepRise = CATWALK_Y / steps;
+    const dir = Math.sign(zTop - zBottom);
+    const stairX = 8.45;
+    const stairW = 2.18;
+
+    for (let i = 0; i < steps; i++) {
+      const sy = (i + 0.5) * stepRise;
+      const sz = zBottom + dir * (i + 0.5) * stepDepth;
+      // Steel step tread + dark riser
+      addBox(stairW, 0.12, stepDepth + 0.04, stairX, sy, sz, gunmetalSteelMat, { los: true });
+      if (i % 3 === 0) {
+        addBox(stairW - 0.1, 0.02, 0.05, stairX, sy + 0.065, sz - dir * (stepDepth * 0.35), hazardMat, { los: false });
+      }
+    }
+    // Sloped Steel Side Stringers + Sloped Safety Handrail along inner edge!
+    const slopeAngle = Math.atan2(CATWALK_Y, totalLen) * dir;
+    const hyp = Math.hypot(CATWALK_Y, totalLen);
+    const midZ = (zBottom + zTop) * 0.5;
+    addBox(0.14, 0.28, hyp, stairX - stairW * 0.5, CATWALK_Y * 0.5 - 0.12, midZ, darkSteelMat, { rotX: -slopeAngle });
+    addBox(0.14, 0.28, hyp, stairX + stairW * 0.5, CATWALK_Y * 0.5 - 0.12, midZ, darkSteelMat, { rotX: -slopeAngle });
+    addBox(0.06, 0.06, hyp, stairX - stairW * 0.5, CATWALK_Y * 0.5 + 0.96, midZ, gunmetalSteelMat, { rotX: -slopeAngle });
+    // Handrail vertical posts on stairs
+    for (let p = 0; p <= 3; p++) {
+      const t = p / 3;
+      const py = t * CATWALK_Y;
+      const pz = THREE.MathUtils.lerp(zBottom, zTop, t);
+      addBox(0.06, 1.0, 0.06, stairX - stairW * 0.5, py + 0.48, pz, gunmetalSteelMat);
+    }
+
+    // Smooth walkable ramp math for PlayerController!
+    const minZ = Math.min(zBottom, zTop) - 0.15;
+    const maxZ = Math.max(zBottom, zTop) + 0.15;
+    walkableSurfaces.push({
+      minX: 7.20,
+      maxX: 9.60,
+      minZ,
+      maxZ,
+      getY: (_x, z) => {
+        const frac = THREE.MathUtils.clamp((z - zBottom) / (zTop - zBottom), 0, 1);
+        return frac * CATWALK_Y;
+      },
+    });
+    minimapRects.push({ x: stairX, z: midZ, w: stairW, d: totalLen, kind: 'stairs' });
+  };
+
+  buildCatwalkStairs(8.3, 4.1);    // South-East Ascent Staircase!
+  buildCatwalkStairs(-11.8, -7.6); // North-East Descent Staircase!
+
+  // Structural steel support columns under Catwalk
+  for (const cz of [-7.4, -3.6, 0.2, 4.0]) {
+    addBox(0.28, CATWALK_Y, 0.28, 7.42, CATWALK_Y / 2, cz, darkSteelMat, { collide: true, castShadow: false });
+    addBox(0.42, 0.10, 0.42, 7.42, 0.05, cz, gunmetalSteelMat);
+  }
+
+  // Under-catwalk Server / Comms Cabinets (dense tactical tech under mezzanine!)
+  for (let i = 0; i < 4; i++) {
+    const cz = -6.2 + i * 1.45;
     addBox(0.85, 2.25, 1.15, 9.05, 1.125, cz, darkSteelMat, { collide: true });
-    // Subtle green/amber server status LED bars
     const ledMat = new THREE.MeshStandardMaterial({
-      color: i === 1 ? 0xd88c1a : 0x26b868,
-      emissive: i === 1 ? 0xd88c1a : 0x26b868,
+      color: i % 2 === 1 ? 0xd88c1a : 0x26b868,
+      emissive: i % 2 === 1 ? 0xd88c1a : 0x26b868,
       emissiveIntensity: 2.2,
     });
     addBox(0.04, 0.06, 0.72, 8.61, 1.85, cz, ledMat);
     addBox(0.04, 0.06, 0.72, 8.61, 1.62, cz, ledMat);
   }
+
+  // Grounded tactical crates & ammo cans ON TOP OF THE CATWALK so the high ground looks finished!
+  const catCrate = placePropOnSurface('old_military_crate', 8.85, CATWALK_Y, 2.4, Math.PI / 2, 0.85, { collide: true });
+  placePropOnSurface('ammo_box', 8.85, catCrate.box.max.y, 2.4, 1.4, 1.15);
 
   // ===================== 3. TWO FULL-HEIGHT REINFORCED TACTICAL COVER PILLARS! =====================
   // True floor-to-ceiling hard cover breaking up the main bay so players can genuinely hide, peek, reload & break drone LOS!
@@ -625,14 +702,61 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     minimap: 'cover',
   });
 
-  // Grounded Industrial Steel Drum Clusters tucked snugly behind barriers & walls
+  // Grounded Industrial Steel Drum Clusters, Tactical Cover Barricades & Rich Room Dressing (ZERO naked floor!)
   placePropOnSurface('Barrel_01', -5.4, 0, 5.5, 0.4, 1.05, { collide: true, los: true });
   placePropOnSurface('Barrel_01', -6.0, 0, 5.1, 1.6, 1.05, { collide: true, los: true });
-  placePropOnSurface('Barrel_01', 6.1, 0, -3.9, 0.8, 1.05, { collide: true, los: true });
-  placePropOnSurface('Barrel_01', 6.6, 0, -4.5, 2.2, 1.05, { collide: true, los: true });
+  placePropOnSurface('Barrel_01', 5.8, 0, -3.9, 0.8, 1.05, { collide: true, los: true });
+  placePropOnSurface('Barrel_01', 6.3, 0, -4.5, 2.2, 1.05, { collide: true, los: true });
   placePropOnSurface('Barrel_01', -6.4, 0, -8.2, 1.1, 1.05, { collide: true, los: true });
 
-  // Grounded Military Crates with Ammo Boxes Stacked MATHEMATICALLY ON TOP OF EACH CRATE'S EXACT max.y!
+  // Extra Tactical Cover & Flanking Obstacles (makes cover-to-cover movement genuinely strategic!)
+  // 1. West Flank L-Shield Partition (protecting route from West Ammo Bay to North Override!)
+  addBox(2.2, 1.25, 0.36, -6.4, 0.625, -4.2, darkSteelMat, { collide: true, los: true, minimap: 'cover' });
+  addBox(2.24, 0.14, 0.38, -6.4, 0.14, -4.2, hazardMat);
+  addBox(2.24, 0.08, 0.38, -6.4, 1.26, -4.2, gunmetalSteelMat);
+
+  // 2. North Approach Flanking Concrete Barriers (right before the North Security Override Terminal!)
+  placePropOnSurface('concrete_road_barrier_02', -2.8, 0, -9.8, 0.25, 1.12, {
+    collide: true,
+    los: true,
+    minimap: 'cover',
+  });
+  placePropOnSurface('concrete_road_barrier_02', 3.0, 0, -9.8, -0.25, 1.12, {
+    collide: true,
+    los: true,
+    minimap: 'cover',
+  });
+
+  // 3. Tactical Equipment / Armory Lockers & Steel Safety Bollards (gives finished Treyarch military facility density!)
+  for (let i = 0; i < 3; i++) {
+    addBox(0.72, 2.15, 0.92, -8.35, 1.075, -6.0 - i * 1.05, darkSteelMat, { collide: true });
+    addBox(0.06, 0.16, 0.60, -7.97, 1.65, -6.0 - i * 1.05, gunmetalSteelMat);
+  }
+  for (const [bx, bz] of [[-5.0, 8.2], [5.8, 8.2], [-2.5, -12.6], [2.5, -12.6]]) {
+    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.92, 14), hazardMat);
+    bollard.position.set(bx, 0.46, bz);
+    group.add(bollard);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.08, 14), darkSteelMat);
+    cap.position.set(bx, 0.92, bz);
+    group.add(cap);
+  }
+
+  // 4. Heavy Floor Power Cable Ramps snaking across the bay from the Server Cabinets & Control Room!
+  for (const [cx, cz, len, ry] of [
+    [4.4, -6.8, 6.2, 0.35],
+    [-4.2, 1.6, 5.4, -0.22],
+    [0.0, -9.2, 4.6, 0.0],
+  ]) {
+    addBox(0.28, 0.045, len, cx, 0.022, cz, darkSteelMat, { rotY: ry, los: false });
+    addBox(0.10, 0.048, len, cx, 0.024, cz, hazardMat, { rotY: ry, los: false });
+  }
+
+  // 5. Overhead Steel Cable Trays spanning under ceiling trusses
+  for (const tx of [-2.4, 3.2]) {
+    addBox(0.55, 0.09, 22.0, tx, H - 0.56, -2.0, gunmetalSteelMat, { los: false });
+  }
+
+  // Grounded Military Crates with Stacked Ammo Boxes (ALL mathematically grounded via placePropOnSurface!)
   const crateCenter = placePropOnSurface('old_military_crate', 2.2, 0, -5.0, 0.15, 0.92, {
     collide: true,
     los: true,
@@ -640,12 +764,123 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   placePropOnSurface('ammo_box', 2.0, crateCenter.box.max.y, -5.05, 0.45, 1.15);
   placePropOnSurface('ammo_box', 2.45, crateCenter.box.max.y, -4.92, -0.25, 1.15);
 
+  const crateNorth = placePropOnSurface('old_military_crate', -4.2, 0, -10.5, 0.55, 0.95, { collide: true, los: true });
+  placePropOnSurface('ammo_box', -4.2, crateNorth.box.max.y, -10.5, 0.9, 1.18);
+
+  const crateEast = placePropOnSurface('old_military_crate', 5.4, 0, 5.0, -0.4, 0.95, { collide: true, los: true });
+  placePropOnSurface('ammo_box', 5.3, crateEast.box.max.y, 4.95, 0.2, 1.18);
+
   const crateVest = placePropOnSurface('old_military_crate', -4.0, 0, 10.6, 1.52, 0.95, { collide: true });
   placePropOnSurface('ammo_box', -4.0, crateVest.box.max.y, 10.35, 1.25, 1.18);
 
   // Fire Extinguishers grounded cleanly on floor against columns / alcove walls!
   placePropOnSurface('korean_fire_extinguisher_01', -8.35, 0, -0.8, 1.2, 1.08);
   placePropOnSurface('korean_fire_extinguisher_01', 9.15, 0, 3.6, -1.5, 1.08);
+
+  // ===================== 5B. TWO PHYSICAL INTERACTIVE MISSION OBJECTIVE TERMINALS! =====================
+  const buildObjectiveTerminal = (
+    id: 'override_north' | 'relay_catwalk',
+    label: string,
+    x: number,
+    floorY: number,
+    z: number,
+    rotY: number
+  ): ObjectiveTerminal => {
+    const tGrp = new THREE.Group();
+    tGrp.position.set(x, floorY, z);
+    tGrp.rotation.y = rotY;
+    group.add(tGrp);
+
+    // Armored Steel Console Pedestal + Angled Screen Hood
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.22, 0.62), darkSteelMat);
+    ped.position.set(0, 0.61, 0);
+    ped.receiveShadow = true;
+    tGrp.add(ped);
+    shootableMeshes.push(ped);
+    losMeshes.push(ped);
+    tGrp.updateMatrixWorld(true);
+    colliders.push(new THREE.Box3().setFromObject(ped));
+
+    const hazardTrim = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.16, 0.66), hazardMat);
+    hazardTrim.position.set(0, 0.12, 0);
+    tGrp.add(hazardTrim);
+
+    const screenMat = new THREE.MeshStandardMaterial({
+      color: 0xf5b316,
+      emissive: new THREE.Color(0xf5b316),
+      emissiveIntensity: 1.8,
+      roughness: 0.25,
+    });
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.42, 0.08), screenMat);
+    screen.position.set(0, 1.38, -0.06);
+    screen.rotation.x = -0.35;
+    tGrp.add(screen);
+
+    // Big Physical Tactical Override Push-Button!
+    const btnMat = new THREE.MeshStandardMaterial({
+      color: 0xff3030,
+      emissive: new THREE.Color(0xff3030),
+      emissiveIntensity: 3.0,
+      roughness: 0.2,
+    });
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.07, 16), btnMat);
+    btn.position.set(0, 1.25, 0.16);
+    tGrp.add(btn);
+
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xf5b316,
+      emissive: new THREE.Color(0xf5b316),
+      emissiveIntensity: 3.5,
+    });
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.08, 0.10), beaconMat);
+    beacon.position.set(0, 1.66, -0.14);
+    tGrp.add(beacon);
+
+    const setState = (state: 'idle' | 'active' | 'done') => {
+      if (state === 'active') {
+        screenMat.color.setHex(0xf5b316);
+        screenMat.emissive.setHex(0xf5b316);
+        screenMat.emissiveIntensity = 2.2;
+        btnMat.color.setHex(0xff3232);
+        btnMat.emissive.setHex(0xff3232);
+        btnMat.emissiveIntensity = 3.8;
+        beaconMat.color.setHex(0xf5b316);
+        beaconMat.emissive.setHex(0xf5b316);
+        beaconMat.emissiveIntensity = 4.2;
+      } else if (state === 'done') {
+        screenMat.color.setHex(0x26d874);
+        screenMat.emissive.setHex(0x26d874);
+        screenMat.emissiveIntensity = 1.6;
+        btnMat.color.setHex(0x26d874);
+        btnMat.emissive.setHex(0x26d874);
+        btnMat.emissiveIntensity = 2.0;
+        beaconMat.color.setHex(0x26d874);
+        beaconMat.emissive.setHex(0x26d874);
+        beaconMat.emissiveIntensity = 2.4;
+      } else {
+        screenMat.emissiveIntensity = 0.25;
+        btnMat.emissiveIntensity = 0.35;
+        beaconMat.emissiveIntensity = 0.2;
+      }
+    };
+    setState('idle');
+
+    return {
+      id,
+      label,
+      position: new THREE.Vector3(x, floorY + 1.35, z),
+      setState,
+    };
+  };
+
+  // Terminal 1: Across the danger zone in front of the North Blast Doors!
+  objectiveTerminals.push(
+    buildObjectiveTerminal('override_north', 'SECURITY OVERRIDE', 0.0, 0.0, -12.4, 0)
+  );
+  // Terminal 2: Up on the East Observation Catwalk (requires climbing the new steel stairs!)
+  objectiveTerminals.push(
+    buildObjectiveTerminal('relay_catwalk', 'CATWALK DRONE RELAY', 8.95, CATWALK_Y, -2.0, -Math.PI / 2)
+  );
 
   // ===================== 5. DEDICATED COVERED AMMO RESUPPLY STATION (West Alcove!) =====================
   const ammoStationPos = new THREE.Vector3(-9.7, 1.1, 3.8);
@@ -978,10 +1213,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   return {
     group,
     colliders,
+    walkableSurfaces,
     losMeshes,
     shootableMeshes,
     droneHatches,
     ammoStationPos,
+    objectiveTerminals,
     minimapRects,
     lightBanks,
     emergencyLight,

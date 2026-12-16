@@ -30,6 +30,9 @@ export class HudController {
   private readonly silPistol = document.getElementById('sil-pistol')!;
   private readonly magBarEls = Array.from(document.querySelectorAll('#bo4-mag-bars .mag-bar')) as HTMLSpanElement[];
   private readonly centerPrompt = document.getElementById('center-prompt')!;
+  private readonly objWaypoint = document.getElementById('objective-waypoint')!;
+  private readonly objWpLabel = document.getElementById('obj-wp-label')!;
+  private readonly objWpDist = document.getElementById('obj-wp-dist')!;
   private readonly damageOverlay = document.getElementById('damage-overlay')!;
   private readonly perfReadout = document.getElementById('perf-readout')!;
 
@@ -92,6 +95,7 @@ export class HudController {
     drones: DroneUnit[],
     minimapRects: MinimapRect[],
     ammoStationPos: THREE.Vector3,
+    activeObjectivePos: THREE.Vector3 | null,
     time: number
   ): void {
     const ctx = this.minimapCtx;
@@ -146,14 +150,16 @@ export class HudController {
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Actual tactical pillars, shield walls & concrete barriers from KillhouseLevel!
+    // Actual tactical pillars, stairs/catwalk, shield walls & concrete barriers from KillhouseLevel!
     for (const r of minimapRects) {
       ctx.fillStyle =
         r.kind === 'pillar'
           ? 'rgba(220, 175, 65, 0.72)'
-          : r.kind === 'wall'
-            ? 'rgba(165, 175, 185, 0.65)'
-            : 'rgba(135, 145, 155, 0.48)';
+          : r.kind === 'stairs'
+            ? 'rgba(92, 148, 210, 0.42)'
+            : r.kind === 'wall'
+              ? 'rgba(165, 175, 185, 0.65)'
+              : 'rgba(135, 145, 155, 0.48)';
       ctx.fillRect(
         (r.x - r.w * 0.5 - playerPos.x) * scale,
         (r.z - r.d * 0.5 - playerPos.z) * scale,
@@ -170,6 +176,21 @@ export class HudController {
     ctx.strokeStyle = '#0c1610';
     ctx.lineWidth = 1;
     ctx.strokeRect(ax - 4, az - 4, 8, 8);
+
+    // Pulsing Gold Diamond for Active Mission Objective on Minimap!
+    if (activeObjectivePos) {
+      const ox = (activeObjectivePos.x - playerPos.x) * scale;
+      const oz = (activeObjectivePos.z - playerPos.z) * scale;
+      ctx.save();
+      ctx.translate(ox, oz);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#f2c016';
+      ctx.fillRect(-4.5, -4.5, 9, 9);
+      ctx.strokeStyle = '#111316';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-4.5, -4.5, 9, 9);
+      ctx.restore();
+    }
 
     // Live pulsing red enemy drone dots!
     const pulse = 0.7 + 0.3 * Math.sin(time * 8);
@@ -255,12 +276,15 @@ export class HudController {
       inCover: boolean;
       nearAmmoStation: boolean;
       needsAmmo: boolean;
+      objectiveTitle: string;
+      objectiveCounterText: string;
+      activeObjectivePos: THREE.Vector3 | null;
+      activeObjectiveLabel: string;
+      nearObjective: boolean;
       score: number;
       shotsFired: number;
       shotsHit: number;
       wave: number;
-      killsInWave: number;
-      waveTarget: number;
       fps: number;
     },
     drones: DroneUnit[],
@@ -271,7 +295,15 @@ export class HudController {
   ): void {
     // Live circular BO4 radar minimap
     if (!cutsceneActive) {
-      this.drawMinimap(playerState.pos, playerState.yaw, drones, minimapRects, ammoStationPos, time);
+      this.drawMinimap(
+        playerState.pos,
+        playerState.yaw,
+        drones,
+        minimapRects,
+        ammoStationPos,
+        playerState.activeObjectivePos,
+        time
+      );
     }
 
     // Dynamic crisp white crosshair (hides smoothly in ADS)
@@ -290,11 +322,8 @@ export class HudController {
     this.waveVal.textContent = String(playerState.wave);
     this.scoreVal.textContent = String(playerState.score);
 
-    this.objectiveText.textContent =
-      playerState.killsInWave >= playerState.waveTarget
-        ? `Wave ${playerState.wave} cleared — rearming`
-        : `Eliminate hostile drones`;
-    this.droneCounter.textContent = `${playerState.killsInWave} / ${playerState.waveTarget}`;
+    this.objectiveText.textContent = playerState.objectiveTitle;
+    this.droneCounter.textContent = playerState.objectiveCounterText;
 
     // Compact BO4 ammo readout, active weapon name & silhouette
     this.weaponNameEl.textContent = weapon.weaponName;
@@ -316,6 +345,9 @@ export class HudController {
 
     if (this.toastTimer > 0 && !cutsceneActive) {
       this.centerPrompt.textContent = this.toastText;
+      this.centerPrompt.classList.add('visible');
+    } else if (playerState.nearObjective && !cutsceneActive) {
+      this.centerPrompt.textContent = `[E] ACTIVATE ${playerState.activeObjectiveLabel}`;
       this.centerPrompt.classList.add('visible');
     } else if (playerState.nearAmmoStation && !cutsceneActive) {
       this.centerPrompt.textContent = playerState.needsAmmo
@@ -344,10 +376,34 @@ export class HudController {
 
     this.perfReadout.textContent = `${Math.round(playerState.fps)} FPS`;
 
-    // World-projected BO4 red drone health bars
-    const activeIds = new Set<number>();
     const w = window.innerWidth;
     const h = window.innerHeight;
+
+    // World-Projected 3D Active Objective Waypoint Diamond!
+    if (!cutsceneActive && playerState.activeObjectivePos) {
+      const wpPos = playerState.activeObjectivePos.clone();
+      wpPos.y += 0.55;
+      const distM = Math.round(wpPos.distanceTo(playerState.pos));
+      wpPos.project(camera);
+      // Clamp waypoint softly to screen edge if behind/offscreen so player ALWAYS knows where to push!
+      let nx = wpPos.x;
+      let ny = wpPos.y;
+      if (wpPos.z > 1.0) {
+        nx = -nx;
+        ny = -0.88;
+      }
+      const sx = THREE.MathUtils.clamp((nx * 0.5 + 0.5) * w, 72, w - 72);
+      const sy = THREE.MathUtils.clamp((-ny * 0.5 + 0.5) * h, 88, h - 108);
+      this.objWaypoint.classList.remove('hidden');
+      this.objWaypoint.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -50%)`;
+      this.objWpLabel.textContent = playerState.activeObjectiveLabel;
+      this.objWpDist.textContent = `${distM}M`;
+    } else {
+      this.objWaypoint.classList.add('hidden');
+    }
+
+    // World-projected BO4 red drone health bars
+    const activeIds = new Set<number>();
     const proj = new THREE.Vector3();
 
     if (!cutsceneActive) {

@@ -78,8 +78,8 @@ export class WeaponSystem {
   private readonly rifleAdsPos = new THREE.Vector3();
   private readonly rifleAdsRot = new THREE.Euler(0, 0, 0);
 
-  private readonly pistolHipPos = new THREE.Vector3(0.115, -0.115, -0.255);
-  private readonly pistolHipRot = new THREE.Euler(0.02, 0.05, -0.02);
+  private readonly pistolHipPos = new THREE.Vector3(0.118, -0.105, -0.265);
+  private readonly pistolHipRot = new THREE.Euler(0.015, 0.04, -0.015);
   private readonly pistolAdsPos = new THREE.Vector3();
   private readonly pistolAdsRot = new THREE.Euler(0, 0, 0);
 
@@ -87,7 +87,7 @@ export class WeaponSystem {
   private pendingWeapon: WeaponId | null = null;
   private swapPhase: 'none' | 'down' | 'up' = 'none';
   private swapTimer = 0;
-  private readonly swapHalfDuration = 0.17;
+  private readonly swapHalfDuration = 0.16;
 
   private readonly pools: Record<WeaponId, WeaponAmmoPool> = {
     rifle: { ammo: 30, maxAmmo: 30, reserve: 120, maxReserve: 150 },
@@ -95,6 +95,7 @@ export class WeaponSystem {
   };
 
   private fireCooldown = 0;
+  private semiAutoBufferTimer = 0; // CoD-style trigger input buffer -> 100% crisp consistent pistol spam!
   private burstShotCount = 0;
   private timeSinceLastShot = 10;
 
@@ -311,15 +312,15 @@ export class WeaponSystem {
         m.color.setHex(0xdcc0aa);
         m.roughness = 0.72;
       } else if (m.name === 'PistolTritiumGreen') {
-        m.emissiveIntensity = 2.1; // Crisp razor-sharp glowing tritium pinpoints (zero bloom bleed!)
-      } else if (m.name === 'PistolSlideSteel' || m.name === 'PistolBarrelStainless') {
+        m.emissiveIntensity = 2.2;
+      } else if (m.name === 'PistolSlideSteel' || m.name === 'PistolBarrelBronze') {
         if (m.name === 'PistolSlideSteel') {
-          m.color.setHex(0x424852); // Rich brushed machined gunmetal so slide contours read crisply in ADS!
-          m.roughness = 0.34;
+          m.color.setHex(0x454c57);
+          m.roughness = 0.30;
         }
         m.normalMap = assets.textures.metalPlate.normalMap;
         m.normalScale = new THREE.Vector2(0.18, 0.18);
-        m.envMapIntensity = 1.35;
+        m.envMapIntensity = 1.4;
       } else if (m.name === 'PistolStipple') {
         m.normalMap = assets.textures.rubber.normalMap;
         m.normalScale = new THREE.Vector2(0.55, 0.55);
@@ -347,8 +348,8 @@ export class WeaponSystem {
     if (ironAnchor) {
       const sp = new THREE.Vector3();
       ironAnchor.getWorldPosition(sp);
-      // Place 3-dot green tritium sight line dead center at ideal CoD pistol eye-relief (z = -0.275)!
-      this.pistolAdsPos.set(-sp.x, -sp.y, -0.275 - sp.z);
+      // Place 3-dot green tritium sight line dead center at clean CoD pistol ADS eye-relief (z = -0.320, keeps forearm cuff out of lens)!
+      this.pistolAdsPos.set(-sp.x, -sp.y, -0.320 - sp.z);
     } else {
       this.pistolAdsPos.set(0, -0.058, -0.22);
     }
@@ -608,6 +609,19 @@ export class WeaponSystem {
       : { body: 34, crit: 64 };
   }
 
+  queueSemiAutoShot(): void {
+    // 135ms input buffer: if player clicks rapidly right before slide finishes cycling, shot fires on exact millisecond ready!
+    this.semiAutoBufferTimer = 0.135;
+  }
+
+  consumeBufferedShot(): boolean {
+    if (this.semiAutoBufferTimer > 0 && this.fireCooldown <= 0 && !this.isReloading && this.swapPhase === 'none') {
+      this.semiAutoBufferTimer = 0;
+      return true;
+    }
+    return false;
+  }
+
   tryFire(worldCamera: THREE.PerspectiveCamera): {
     pitchClimb: number;
     yawDrift: number;
@@ -620,19 +634,20 @@ export class WeaponSystem {
     const pool = this.pools[this.activeWeapon];
     if (pool.ammo <= 0) {
       if (pool.reserve > 0) this.startReload();
-      else this.audio.play('ads_out', 0.45, 1.45); // dry-fire click!
+      else this.audio.play('ads_out', 0.45, 1.45);
       return null;
     }
 
+    this.semiAutoBufferTimer = 0;
     this.isInspecting = false;
     pool.ammo--;
     const isRifle = this.activeWeapon === 'rifle';
-    this.fireCooldown = isRifle ? 60 / 740 : 60 / 430;
+    // Rifle: 740 RPM full-auto | Pistol STRIFE-9: crisp 580 RPM (103ms) semi-auto cap for silky fast trigger spam!
+    this.fireCooldown = isRifle ? 60 / 740 : 60 / 580;
     this.timeSinceLastShot = 0;
     this.burstShotCount = Math.min(18, this.burstShotCount + 1);
 
     if (isRifle) {
-      // Stop any clamped Draw action cleanly so our newly 56-bone-baked Fire clip NEVER drops or conflicts with hands!
       const fireAct = this.actions['Fire'];
       if (fireAct) {
         this.mixer.stopAllAction();
@@ -642,12 +657,11 @@ export class WeaponSystem {
       }
       this.audio.playGunshot();
     } else {
-      // Snap steel pistol slide sharply backward!
       this.pistolSlideKick = 1.0;
       this.audio.playPistolShot();
     }
 
-    const adsDamp = THREE.MathUtils.lerp(1.0, isRifle ? 0.58 : 0.64, this.adsAmount);
+    const adsDamp = THREE.MathUtils.lerp(1.0, isRifle ? 0.58 : 0.72, this.adsAmount);
     const dirSign = Math.random() < 0.5 ? -1 : 1;
 
     if (isRifle) {
@@ -657,16 +671,15 @@ export class WeaponSystem {
       this.recoilRollVel += dirSign * (1.45 + Math.random() * 0.65) * adsDamp;
       this.fovKick = Math.min(2.4, this.fovKick + 1.05);
     } else {
-      // Snappy wrist-flip pistol recoil!
-      this.recoilZVel += (0.85 + Math.random() * 0.2) * adsDamp;
-      this.recoilPitchVel += (2.8 + Math.random() * 0.55) * adsDamp;
-      this.recoilYawVel += (Math.random() - 0.5) * 0.65 * adsDamp;
-      this.recoilRollVel += dirSign * (1.1 + Math.random() * 0.45) * adsDamp;
-      this.fovKick = Math.min(1.6, this.fovKick + 0.72);
+      // Punchy, crisp CoD Strife-9 muzzle flip & tactile snap!
+      this.recoilZVel += (1.45 + Math.random() * 0.25) * adsDamp;
+      this.recoilPitchVel += (4.4 + Math.random() * 0.7) * adsDamp;
+      this.recoilYawVel += (Math.random() - 0.5) * 0.85 * adsDamp;
+      this.recoilRollVel += dirSign * (1.55 + Math.random() * 0.5) * adsDamp;
+      this.fovKick = Math.min(2.0, this.fovKick + 0.95);
     }
 
-    // Muzzle flash + warm orange rail lighting
-    this.flashMaxDuration = isRifle ? 0.056 : 0.048;
+    this.flashMaxDuration = isRifle ? 0.056 : 0.044;
     this.flashTimer = this.flashMaxDuration;
     if (isRifle) {
       this.muzzleFlashMesh.visible = true;
@@ -681,7 +694,7 @@ export class WeaponSystem {
       this.pistolFlashMesh.rotation.z = (Math.random() - 0.5) * 0.35;
       const s = 0.38 + Math.random() * 0.14;
       this.pistolFlashMesh.scale.set(s, s, s);
-      this.muzzleVmLight.intensity = 6.0;
+      this.muzzleVmLight.intensity = 6.5;
     }
 
     this.spawnBrassShell(isRifle);
@@ -693,12 +706,12 @@ export class WeaponSystem {
     );
     muzzleWorld.applyQuaternion(worldCamera.quaternion).add(worldCamera.position);
     this.muzzleWorldLight.position.copy(muzzleWorld);
-    this.muzzleWorldLight.intensity = isRifle ? 20 : 15;
+    this.muzzleWorldLight.intensity = isRifle ? 20 : 16;
 
     const climbRamp = 1.0 + Math.min(0.42, this.burstShotCount * 0.042);
     const pitchClimb =
-      (isRifle ? 0.020 : 0.025) *
-      THREE.MathUtils.lerp(1.0, 0.64, this.adsAmount) *
+      (isRifle ? 0.020 : 0.036) *
+      THREE.MathUtils.lerp(1.0, isRifle ? 0.64 : 0.76, this.adsAmount) *
       climbRamp;
     const yawDrift = (Math.random() - 0.47) * 0.013 * THREE.MathUtils.lerp(1.0, 0.54, this.adsAmount);
     const rollPunch = dirSign * (0.012 + Math.random() * 0.006);
@@ -756,6 +769,7 @@ export class WeaponSystem {
     }
   ): WeaponStateSnapshot {
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    this.semiAutoBufferTimer = Math.max(0, this.semiAutoBufferTimer - dt);
     this.timeSinceLastShot += dt;
     if (this.timeSinceLastShot > 0.22) this.burstShotCount = 0;
 

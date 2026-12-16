@@ -84,8 +84,13 @@
       <!-- Kill Feed (Left above health bar, authentic BO4 style!) -->
       <div id="kill-feed"></div>
 
-      <!-- World-Projected BO4 Segmented Red Drone Health Bars -->
+      <!-- World-Projected BO4 Segmented Red Drone Health Bars & Active Objective Diamond -->
       <div id="world-markers"></div>
+      <div id="objective-waypoint" class="hidden">
+        <div class="obj-diamond"></div>
+        <div class="obj-wp-label" id="obj-wp-label">SECURITY OVERRIDE</div>
+        <div class="obj-wp-dist" id="obj-wp-dist">18M</div>
+      </div>
 
       <!-- Bottom-Left: Authentic BO4 Compact Health Strip (Portrait + 6 White Bars + 150) -->
       <div id="hud-bottom-left">
@@ -186,9 +191,9 @@
 
         <div class="start-controls-grid">
           <div><kbd>W A S D</kbd> Move</div>
-          <div><kbd>C / CTRL</kbd> Crouch Cover</div>
+          <div><kbd>C / V</kbd> Crouch Cover</div>
           <div><kbd>1 / 2 / Q</kbd> M4A1 / Pistol</div>
-          <div><kbd>E</kbd> Restock Ammo</div>
+          <div><kbd>E</kbd> Use / Restock</div>
           <div><kbd>LMB / RMB</kbd> Fire / ADS</div>
           <div><kbd>R</kbd> Reload</div>
           <div><kbd>X</kbd> Stim Heal</div>

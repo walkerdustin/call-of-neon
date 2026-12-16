@@ -105,6 +105,13 @@ raw_actions = list(bpy.data.actions)
 arm.animation_data_clear()
 arm.animation_data_create()
 
+# First capture exact idle RightArm_03 shoulder location from end of Draw so Reload/Reload_Empty never pop the right hand up into the receiver!
+draw_raw = next(a for a in raw_actions if a.name == 'Draw')
+arm.animation_data.action = draw_raw
+bpy.context.scene.frame_set(int(round(draw_raw.frame_range[1])))
+bpy.context.view_layer.update()
+draw_rarm_loc = arm.pose.bones['RightArm_03'].location.copy()
+
 baked_actions = []
 for raw_act in raw_actions:
     name = raw_act.name
@@ -114,6 +121,14 @@ for raw_act in raw_actions:
 
     # Evaluate raw action across every frame and capture pose bone basis transforms!
     arm.animation_data.action = raw_act
+    # Measure any stray RightArm_03 shoulder offset at frame f0 (Reload & Reload_Empty had +11cm vertical bug!)
+    bpy.context.scene.frame_set(f0)
+    bpy.context.view_layer.update()
+    rarm_delta = Vector((0.0, 0.0, 0.0))
+    if name in ('Reload', 'Reload_Empty'):
+        rarm_delta = arm.pose.bones['RightArm_03'].location.copy() - draw_rarm_loc
+        print(f"Correcting stray RightArm_03 offset in [{name}]: delta={tuple(round(v, 3) for v in rarm_delta)}")
+
     samples = []  # list of dict[bone_name -> (loc, rot_quat, scale)]
     for f in range(f0, f1 + 1):
         bpy.context.scene.frame_set(f)
@@ -121,8 +136,11 @@ for raw_act in raw_actions:
         frame_data = {}
         for pb in arm.pose.bones:
             pb.rotation_mode = 'QUATERNION'
+            loc = pb.location.copy()
+            if pb.name == 'RightArm_03' and rarm_delta.length > 0.001:
+                loc = loc - rarm_delta
             frame_data[pb.name] = (
-                pb.location.copy(),
+                loc,
                 pb.rotation_quaternion.copy(),
                 pb.scale.copy(),
             )
