@@ -107,59 +107,48 @@ async function main() {
       if (ready) break;
       await sleep(250);
     }
-    await sleep(400);
+    await sleep(350);
 
-    // 1. Trigger explosive 5-second Trailer Hook Cutscene & capture right on the 3-drone near-miss barrier explosion (t ~ 3.48s)!
+    // 1-4. EXTERIOR C4 DOOR-BREACH 5-SECOND TRAILER HOOK SEQUENCE!
     await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
-    await sleep(3480);
-    await snap('v5_01_cutscene_swarm_explosion.png');
+    await sleep(820); // ~0.82s: C4 slapped solidly onto closed steel breach door!
+    await snap('v6_01_c4_plant_exterior.png');
 
-    // 2. Wait for zero-cut transition into live 6-drone combat!
-    await sleep(1900);
-    const liveState = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    console.log('LIVE 6-DRONE STATE:', liveState);
-    await snap('v5_02_live_6_drones_objective.png');
+    await sleep(1100); // ~1.92s: Taking side cover behind left concrete buttress, M4 raised!
+    await snap('v6_02_c4_side_cover.png');
 
-    // 3. Fire 2 rounds & trigger M4 Reload -> VERIFY FIXED RIGHT HAND (zero clipping through receiver!)
-    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
-    await sleep(120);
-    await evalJs(`window.__CALL_OF_NEON__.triggerReload()`);
-    await sleep(680);
-    await snap('v5_03_m4_reload_fixed_hands.png');
+    await sleep(620); // ~2.54s: DETONATION! Steel breach doors blowing inward off hinges!
+    await snap('v6_03_c4_door_detonation.png');
 
-    // 4. Switch to new sculpted AAA STRIFE-9 Pistol Sidearm (Hipfire)
-    await evalJs(`window.__CALL_OF_NEON__.switchWeapon('pistol')`);
-    await sleep(280);
-    await snap('v5_04_pistol_v5_hipfire.png');
+    await sleep(1050); // ~3.59s: Rushing straight through the smoking breached doorway!
+    await snap('v6_04_c4_breach_rush_in.png');
 
-    // 5. STRIFE-9 Iron Sights ADS + crisp rapid 3-shot fire test
-    await evalJs(`window.__CALL_OF_NEON__.setAds(true)`);
-    await sleep(460);
-    await snap('v5_05_pistol_v5_ads.png');
-    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
-    await sleep(130);
-    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
-    await sleep(130);
-    const pistolState = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    console.log('PISTOL POST-SPAM STATE:', pistolState);
-    await evalJs(`window.__CALL_OF_NEON__.setAds(false)`);
-    await evalJs(`window.__CALL_OF_NEON__.switchWeapon('rifle')`);
+    await sleep(1750); // ~5.34s: Live combat!
 
-    // 6. Inspect new South-East Climbable Steel Stairs leading onto the Catwalk!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(4.6, 8.6, -0.78, 0.06, 0.0)`);
-    await sleep(280);
-    await snap('v5_06_east_stairs_view.png');
+    // 5. BLACK OPS 4 STIM SHOT ANIMATION + EMERALD GREEN SCREEN EFFECT!
+    await evalJs(`window.__CALL_OF_NEON__.triggerStim()`);
+    await sleep(220);
+    await snap('v6_05_stim_shot_green_fx.png');
+    await sleep(550);
 
-    // 7. Stand UP ON THE EAST CATWALK (Y = 3.25m) overlooking the whole multi-level arena + Catwalk Relay Terminal!
-    await evalJs(`window.__CALL_OF_NEON__.activateObjective()`); // Advance to Stage 1 so Catwalk Relay glows ACTIVE!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(8.35, 1.2, 0.72, -0.22, 3.25)`);
-    await sleep(280);
-    await snap('v5_07_on_top_catwalk_relay.png');
+    // 6. PHYSICAL WALKING UP THE SOUTH-EAST STAIRS TEST (PROVES ZERO INVISIBLE AABB CLIPPING!)
+    await evalJs(`window.__CALL_OF_NEON__.teleport(8.4, 9.2, 0.0, 0.0, 0.0)`);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))`);
+    await sleep(1350);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))`);
+    const stairState = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    console.log('STAIR WALK TEST (should be Y ~ 4.93m up on catwalk!):', stairState);
 
-    // 8. Stand at North Security Override Terminal looking back across the dense finished Breach Bay!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -10.8, 3.14, 0.0, 0.0)`);
-    await sleep(280);
-    await snap('v5_08_north_override_view.png');
+    // 7. LIVE VICTORY REWARD FINALE -> 24K GOLD MASTERY CAMO + OPEN NORTH BLAST DOORS + SUNLIT EXTRACTION VAULT!
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -7.8, 0.0, 0.02, 0.0)`);
+    await evalJs(`window.__CALL_OF_NEON__.triggerVictoryPreview()`);
+    await sleep(1650); // Wait for slow-mo to ease & heavy North Blast Doors to slide wide open!
+    await snap('v6_06_victory_gold_camo_open_vault.png');
+
+    // 8. WALK STRAIGHT INTO THE SUNLIT GOLDEN EXTRACTION VAULT WITH 24K GOLD M4A1!
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -15.2, 0.0, 0.02, 0.0)`);
+    await sleep(300);
+    await snap('v6_07_inside_golden_extraction_vault.png');
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
     console.log('PERF:', perf);

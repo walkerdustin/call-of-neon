@@ -244,7 +244,7 @@ export class PlayerController {
 
     this.position.y = this.feetY + this.currentEyeHeight;
     this.position.x = THREE.MathUtils.clamp(this.position.x, -11.3, 9.45);
-    this.position.z = THREE.MathUtils.clamp(this.position.z, -13.4, 12.8);
+    this.position.z = THREE.MathUtils.clamp(this.position.z, -21.0, 18.8);
 
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     const moveSpeedRatio = THREE.MathUtils.clamp(horizSpeed / this.walkSpeed, 0, 1.4);

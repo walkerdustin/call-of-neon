@@ -606,6 +606,84 @@ body.trailer-clean #perf-readout {
 }
 #center-prompt.visible { opacity: 1; }
 
+/* Authentic Black Ops 4 Emerald-Cyan Stim Shot Peripheral Adrenaline Rush! */
+#stim-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at center, rgba(24, 240, 140, 0.04) 36%, rgba(16, 235, 130, 0.38) 76%, rgba(10, 255, 165, 0.82) 100%);
+  box-shadow: inset 0 0 140px rgba(20, 255, 145, 0.78);
+  transition: opacity 0.10s ease;
+}
+
+/* Live In-World Black Ops 4 Mission Accomplished Triumph Banner (NO forced reset!) */
+#victory-banner {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 24px;
+  background: linear-gradient(90deg, rgba(12, 16, 14, 0.94), rgba(18, 22, 16, 0.90));
+  border: 1px solid rgba(245, 197, 66, 0.65);
+  border-left: 5px solid #26d874;
+  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.72), 0 0 28px rgba(245, 197, 66, 0.22);
+  pointer-events: none;
+}
+#victory-banner.hidden { display: none; }
+.vic-rank {
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-ui);
+  font-size: 38px;
+  font-weight: 700;
+  color: #101214;
+  background: linear-gradient(135deg, #ffe27a, #e2a414);
+  box-shadow: 0 0 18px rgba(245, 197, 66, 0.6);
+}
+.vic-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: #34e688;
+}
+.vic-title {
+  font-family: var(--font-ui);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.10em;
+  color: #ffe070;
+  line-height: 1.15;
+}
+.vic-stats {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.10em;
+  color: #e4eaef;
+  margin-top: 2px;
+}
+.vic-actions {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(215, 224, 232, 0.8);
+  margin-top: 4px;
+}
+.vic-actions kbd {
+  padding: 1px 5px;
+  color: #ffe070;
+  border: 1px solid rgba(255, 224, 112, 0.45);
+  background: rgba(255, 224, 112, 0.12);
+}
+
 /* 3D World-Projected Tactical Objective Waypoint Diamond (BO4 Gold!) */
 #objective-waypoint {
   position: fixed;

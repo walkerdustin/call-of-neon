@@ -132,6 +132,12 @@ export class WeaponSystem {
   private inspectTimer = 0;
   private readonly inspectDuration = 3.0;
 
+  // Black Ops 4 Stim Shot combat injection animation + 24K Gold Mastery Camo unlock!
+  private stimAnimTimer = 0;
+  private readonly stimAnimDuration = 0.68;
+  private stimInjectorMesh: THREE.Group;
+  goldMasteryUnlocked = false;
+
   cutsceneMode = false;
   cutscenePosePos = new THREE.Vector3();
   cutscenePoseRot = new THREE.Euler();
@@ -187,6 +193,11 @@ export class WeaponSystem {
     this.rig.add(this.m4Group);
     this.rig.add(this.pistolGroup);
     this.pistolGroup.visible = false;
+
+    // 3D Tactical BO4 Stim Shot Auto-Injector (jabs in from left hand when pressing X!)
+    this.stimInjectorMesh = this.buildStimInjector();
+    this.stimInjectorMesh.visible = false;
+    this.viewmodelCamera.add(this.stimInjectorMesh);
 
     // ==================== 1. PRIMARY: 2K RIGGED M4A1 + GLOVED HANDS ====================
     this.m4Root = cloneSkinned(assets.models.m4Fps.scene);
@@ -555,6 +566,80 @@ export class WeaponSystem {
       // Crisp 1.45s tactical pistol reload!
       this.reloadDuration = 1.45;
     }
+  }
+
+  private buildStimInjector(): THREE.Group {
+    const grp = new THREE.Group();
+    grp.scale.setScalar(0.56); // Sleek handheld tactical auto-injector proportions!
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, metalness: 0.78, roughness: 0.34 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x4b525c, metalness: 0.88, roughness: 0.28 });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: 0x20f080,
+      emissive: new THREE.Color(0x14d870),
+      emissiveIntensity: 2.6,
+      roughness: 0.18,
+    });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xd49a18, metalness: 0.65, roughness: 0.34 });
+
+    // Lower & upper machined metal sleeve wrapping a recessed emerald medical ampoule!
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.014, 0.068, 16), bodyMat);
+    lower.position.y = -0.042;
+    grp.add(lower);
+    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.046, 16), glowMat);
+    vial.position.y = 0.014;
+    grp.add(vial);
+    // Cage ribs framing the green medicine vial so it reads as high-tech hardware!
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.052, 0.004), steelMat);
+      rib.position.set(Math.cos(a) * 0.014, 0.014, Math.sin(a) * 0.014);
+      grp.add(rib);
+    }
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.015, 0.026, 16), steelMat);
+    upper.position.y = 0.048;
+    grp.add(upper);
+    const plunger = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.020, 16), capMat);
+    plunger.position.y = 0.070;
+    grp.add(plunger);
+    const needleCap = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.010, 0.022, 12), steelMat);
+    needleCap.position.y = -0.085;
+    grp.add(needleCap);
+    return grp;
+  }
+
+  triggerStimAnimation(): void {
+    this.stimAnimTimer = this.stimAnimDuration;
+    this.isInspecting = false;
+    this.fovKick = -3.8;
+  }
+
+  /** REAL PLAYABLE VICTORY REWARD: Unlocks & equips gleaming 24K Black Ops Gold Mastery Camo on M4A1 & STRIFE-9! */
+  equipGoldMasteryCamo(): void {
+    this.goldMasteryUnlocked = true;
+    const applyGold = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+        const m = obj.material as THREE.MeshStandardMaterial;
+        if (!m || !m.color) return;
+        const nm = (m.name || '').toLowerCase();
+        if (nm.includes('hand') || nm.includes('glove') || nm.includes('tritium') || nm.includes('red_dot') || nm.includes('glass')) {
+          return;
+        }
+        if (nm.includes('m4_d') || nm.includes('slide') || nm.includes('barrel')) {
+          // Clear dark charcoal diffuse map while preserving 2K normalMap engravings -> mirror-like 24K anodized Gold!
+          m.map = null;
+          m.color.setHex(0xffcb3c);
+          m.metalness = 0.96;
+          m.roughness = 0.17;
+          m.emissive.setHex(0x3a2604);
+          m.emissiveIntensity = 0.28;
+          m.envMapIntensity = 1.85;
+          m.needsUpdate = true;
+        }
+      });
+    };
+    applyGold(this.m4Root);
+    applyGold(this.pistolRoot);
   }
 
   triggerInspect(): void {
@@ -995,16 +1080,38 @@ export class WeaponSystem {
         }
       }
 
+      // Black Ops 4 Stim Shot combat injection choreography (tucks rifle right/down & jabs glowing green stim!)
+      let stimPos = new THREE.Vector3();
+      let stimRot = new THREE.Euler();
+      if (this.stimAnimTimer > 0) {
+        this.stimAnimTimer = Math.max(0, this.stimAnimTimer - dt);
+        const p = 1 - this.stimAnimTimer / this.stimAnimDuration;
+        const env = Math.sin(Math.min(1, p * 4.0) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - p) * 3.8) * Math.PI * 0.5);
+        stimPos.set(0.08 * env, -0.10 * env, 0.04 * env);
+        stimRot.set(-0.24 * env, -0.32 * env, -0.28 * env);
+
+        this.stimInjectorMesh.visible = true;
+        const jab = Math.sin(THREE.MathUtils.clamp((p - 0.22) / 0.34, 0, 1) * Math.PI);
+        this.stimInjectorMesh.position.set(
+          THREE.MathUtils.lerp(-0.20, -0.095, env) + jab * 0.018,
+          THREE.MathUtils.lerp(-0.20, -0.088, env) - jab * 0.026,
+          THREE.MathUtils.lerp(-0.28, -0.24, env) + jab * 0.015
+        );
+        this.stimInjectorMesh.rotation.set(0.32, 0.15, -0.62 - jab * 0.14);
+      } else {
+        this.stimInjectorMesh.visible = false;
+      }
+
       this.rig.position.set(
-        pos.x + bobX + breathX + this.swayX + inspPos.x + pistolReloadPos.x,
-        pos.y + bobY + breathY + this.swayY + this.recoilPitch * 0.014 + inspPos.y + pistolReloadPos.y + swapDropY,
-        pos.z + this.recoilZ * 0.42 + inspPos.z + pistolReloadPos.z
+        pos.x + bobX + breathX + this.swayX + inspPos.x + pistolReloadPos.x + stimPos.x,
+        pos.y + bobY + breathY + this.swayY + this.recoilPitch * 0.014 + inspPos.y + pistolReloadPos.y + swapDropY + stimPos.y,
+        pos.z + this.recoilZ * 0.42 + inspPos.z + pistolReloadPos.z + stimPos.z
       );
 
       this.rig.rotation.set(
-        rotX + sprintPitch + this.recoilPitch * 0.24 + this.swayY * 1.2 + inspRot.x + pistolReloadRot.x + swapPitch,
-        rotY + sprintYaw + this.recoilYaw * 0.18 + this.swayX * 1.4 + inspRot.y + pistolReloadRot.y,
-        rotZ + sprintRoll + crouchRoll + bobRoll + this.recoilRoll * 0.16 - this.swayX * 1.3 + inspRot.z + pistolReloadRot.z
+        rotX + sprintPitch + this.recoilPitch * 0.24 + this.swayY * 1.2 + inspRot.x + pistolReloadRot.x + swapPitch + stimRot.x,
+        rotY + sprintYaw + this.recoilYaw * 0.18 + this.swayX * 1.4 + inspRot.y + pistolReloadRot.y + stimRot.y,
+        rotZ + sprintRoll + crouchRoll + bobRoll + this.recoilRoll * 0.16 - this.swayX * 1.3 + inspRot.z + pistolReloadRot.z + stimRot.z
       );
     }
 

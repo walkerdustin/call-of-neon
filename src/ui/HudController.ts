@@ -34,6 +34,10 @@ export class HudController {
   private readonly objWpLabel = document.getElementById('obj-wp-label')!;
   private readonly objWpDist = document.getElementById('obj-wp-dist')!;
   private readonly damageOverlay = document.getElementById('damage-overlay')!;
+  private readonly stimOverlay = document.getElementById('stim-overlay')!;
+  private readonly victoryBanner = document.getElementById('victory-banner')!;
+  private readonly vicRankEl = document.getElementById('vic-rank')!;
+  private readonly vicStatsEl = document.getElementById('vic-stats')!;
   private readonly perfReadout = document.getElementById('perf-readout')!;
 
   private hitmarkerTimeout = 0;
@@ -41,6 +45,7 @@ export class HudController {
   private toastText = '';
   private toastTimer = 0;
   private damageFlash = 0;
+  private stimFlash = 0;
   private droneTags = new Map<number, { el: HTMLDivElement; fill: HTMLDivElement }>();
 
   triggerHitmarker(crit: boolean, killed: boolean): void {
@@ -87,6 +92,20 @@ export class HudController {
 
   triggerDamageFlash(): void {
     this.damageFlash = 1.0;
+  }
+
+  triggerStimFlash(): void {
+    this.stimFlash = 1.0;
+  }
+
+  showVictoryBanner(rank: string, statsLine: string): void {
+    this.vicRankEl.textContent = rank;
+    this.vicStatsEl.textContent = statsLine;
+    this.victoryBanner.classList.remove('hidden');
+  }
+
+  hideVictoryBanner(): void {
+    this.victoryBanner.classList.add('hidden');
   }
 
   private drawMinimap(
@@ -373,6 +392,11 @@ export class HudController {
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
     const lowHpTint = playerState.hp < 55 ? (55 - playerState.hp) / 90 : 0;
     this.damageOverlay.style.opacity = String(Math.min(0.92, Math.max(this.damageFlash * 0.78, lowHpTint)));
+
+    // Authentic Black Ops 4 green-cyan Stim Shot peripheral rush + brief pulse!
+    this.stimFlash = Math.max(0, this.stimFlash - dt * 1.15);
+    const stimPulse = this.stimFlash > 0 ? this.stimFlash * (0.82 + 0.18 * Math.sin(time * 28)) : 0;
+    this.stimOverlay.style.opacity = String(Math.min(0.95, stimPulse));
 
     this.perfReadout.textContent = `${Math.round(playerState.fps)} FPS`;
 

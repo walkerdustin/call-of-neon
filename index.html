@@ -14,8 +14,9 @@
   <body>
     <canvas id="viewport"></canvas>
 
-    <!-- Damage Blood/Vignette & Subtle Visor Boot Overlays -->
+    <!-- Damage Blood/Vignette, BO4 Emerald Stim Shot Rush & Visor Boot Overlays -->
     <div id="damage-overlay"></div>
+    <div id="stim-overlay"></div>
     <div id="visor-boot-overlay">
       <div class="visor-scanline"></div>
       <div class="visor-corners">
@@ -156,7 +157,18 @@
         </div>
       </div>
 
-      <!-- Reload Prompt -->
+      <!-- Mission Accomplished Triumph Reward Banner (Stays LIVE in-world while Extraction Vault opens & Gold Camo equips!) -->
+      <div id="victory-banner" class="hidden">
+        <div class="vic-rank" id="vic-rank">S</div>
+        <div class="vic-body">
+          <div class="vic-eyebrow">MISSION ACCOMPLISHED // EXTRACTION VAULT UNLOCKED</div>
+          <div class="vic-title">24K GOLD MASTERY CAMO EQUIPPED</div>
+          <div class="vic-stats" id="vic-stats">SCORE 1250 &bull; ACCURACY 68% &bull; CLEAR TIME 0:54</div>
+          <div class="vic-actions">Walk through the open North Blast Doors &bull; Press <kbd>F</kbd> Inspect Gold Camo &bull; Press <kbd>N</kbd> Next Escalation Wave</div>
+        </div>
+      </div>
+
+      <!-- Reload / Interact Prompt -->
       <div id="center-prompt"></div>
 
       <!-- Minimal FPS Readout -->

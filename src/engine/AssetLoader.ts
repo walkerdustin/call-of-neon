@@ -38,6 +38,7 @@ export interface LoadedAssets {
     m4Fps: GLTF;
     eotech: GLTF;
     pistol: GLTF;
+    c4Charge: GLTF;
     brassShell: GLTF;
     drone: GLTF;
     facilityProps: GLTF;
@@ -75,7 +76,7 @@ export class AssetLoader {
     const allTextures: THREE.Texture[] = [];
 
     let done = 0;
-    const total = 16 + SCANNED_PROP_KEYS.length;
+    const total = 17 + SCANNED_PROP_KEYS.length;
     const step = (label: string) => {
       done++;
       onProgress(Math.min(0.92, (done / total) * 0.92), label);
@@ -168,6 +169,7 @@ export class AssetLoader {
       m4Fps,
       eotech,
       pistol,
+      c4Charge,
       brassShell,
       drone,
       facilityProps,
@@ -191,6 +193,7 @@ export class AssetLoader {
       loadGLB('/assets/models/m4_fps.glb', 'LOADED 2K ANIMATED M4A1 + GLOVED HANDS'),
       loadGLB('/assets/models/eotech.glb', 'LOADED 2K EOTECH XPS2-1 HOLOGRAPHIC SCOPE'),
       loadGLB('/assets/models/strife_pistol.glb', 'LOADED STRIFE-9 TACTICAL PISTOL SIDEARM'),
+      loadGLB('/assets/models/c4_charge.glb', 'LOADED 3D C4 BREACHING CHARGE'),
       loadGLB('/assets/models/brass_shell.glb', 'LOADED 3D BRASS SHELL CASING'),
       loadGLB('/assets/models/talon_drone.glb', 'LOADED HIGH-POLY COMBAT DRONE'),
       loadGLB('/assets/models/facility_props.glb', 'LOADED BLAST DOORS & CEILING HATCHES'),
@@ -223,6 +226,7 @@ export class AssetLoader {
         m4Fps,
         eotech,
         pistol,
+        c4Charge,
         brassShell,
         drone,
         facilityProps,

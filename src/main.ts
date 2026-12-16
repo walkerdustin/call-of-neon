@@ -121,11 +121,15 @@ async function bootstrap() {
   let shotsFired = 0;
   let shotsHit = 0;
 
-  // 3-Stage Tactical Mission Loop:
-  // 0 = Reach & Activate NORTH SECURITY OVERRIDE (6 drones + 1 every 10s up to 7!)
+  // 3-Stage Tactical Mission Loop + Playable Victory Extraction Finale!
+  // 0 = Reach & Activate NORTH SECURITY OVERRIDE
   // 1 = Climb East Catwalk Stairs & Purge CATWALK DRONE RELAY (disables drone spawner!)
-  // 2 = Clear remaining drones in Sector 04 -> 3 = Mission Complete!
+  // 2 = Clear remaining drones in Sector 04 -> triggers Slow-Mo Final Kill + Gold Mastery Camo + Open North Vault!
+  // 3 = VICTORY LIVE IN-WORLD (Walk into sunlit Extraction Vault, inspect 24K Gold Camo, press [N] for Escalation Wave!)
   let missionStage: 0 | 1 | 2 | 3 = 0;
+  let escalationWave = 1;
+  let runStartTime = 0;
+  let slowMoTimer = 0;
   const startTitleEl = document.querySelector('.start-title') as HTMLElement;
   const startSubEl = document.querySelector('.start-subtitle') as HTMLElement;
 
@@ -143,19 +147,41 @@ async function bootstrap() {
     return null;
   };
 
-  const endRunOverlay = (victory: boolean) => {
+  const triggerLiveVictoryFinale = () => {
+    setMissionStage(3);
+    score += 500;
+    // 1. Dramatic Black Ops Final-Kill Slow-Motion (1.3s bullet time)!
+    slowMoTimer = 1.35;
+    // 2. Unlock & immediately equip 24K Gold Mastery Camo on BOTH M4A1 & STRIFE-9 Pistol!
+    weapon.equipGoldMasteryCamo();
+    weapon.refillAmmo();
+    // 3. Hydraulically slide open the North Armored Blast Doors into the sunlit Extraction Vault!
+    level.setExtractionOpen(true);
+    level.emergencyLight.color.setHex(0x28e078);
+    level.emergencyLight.intensity = 6.5;
+    // 4. Triumph audio + Live HUD Reward Banner (NEVER resets or kicks player out of the game!)
+    audio.play('victory_fanfare', 0.95, 1.0);
+    audio.play('cutscene_lights', 0.85, 0.78);
+    const clearSec = Math.max(1, Math.round(elapsedTime - runStartTime));
+    const mins = Math.floor(clearSec / 60);
+    const secs = String(clearSec % 60).padStart(2, '0');
+    const acc = shotsFired > 0 ? Math.round((shotsHit / shotsFired) * 100) : 100;
+    const rank = clearSec < 75 && acc >= 45 ? 'S' : clearSec < 120 ? 'A' : 'B';
+    hud.showVictoryBanner(
+      rank,
+      `WAVE ${escalationWave} CLEARED • SCORE ${score} • ACCURACY ${acc}% • TIME ${mins}:${secs}`
+    );
+    hud.showScorePopup('+500 SECTOR CLEARED');
+  };
+
+  const triggerKiaOverlay = () => {
     gameStarted = false;
     mouseFire = false;
     mouseAim = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
-    const acc = shotsFired > 0 ? Math.round((shotsHit / shotsFired) * 100) : 0;
-    startTitleEl.innerHTML = victory
-      ? `SECTOR <span>CLEARED</span>`
-      : `OPERATOR <span>KIA</span>`;
-    startSubEl.textContent = victory
-      ? `MISSION COMPLETE • SCORE ${score} • ACCURACY ${acc}% • DRONES DESTROYED ${drones.totalKills}`
-      : `OVERRUN BY TALON SWARM • USE COVER [C], CATWALK STAIRS & STIM [X] • SCORE ${score}`;
-    btnDeploy.textContent = 'REDEPLOY — PLAY 5S TRAILER HOOK';
+    startTitleEl.innerHTML = `OPERATOR <span>KIA</span>`;
+    startSubEl.textContent = `OVERRUN BY TALON SWARM • USE COVER [C], CATWALK STAIRS & STIM [X] • SCORE ${score}`;
+    btnDeploy.textContent = 'REDEPLOY — PLAY 5S C4 BREACH INTRO';
     btnSkipIntro.textContent = 'REDEPLOY DIRECTLY TO COMBAT';
     startScreen.classList.remove('hidden');
   };
@@ -169,6 +195,7 @@ async function bootstrap() {
     player,
     postfx,
     () => {
+      runStartTime = elapsedTime;
       setMissionStage(0);
       drones.startMission(true);
     }
@@ -195,6 +222,11 @@ async function bootstrap() {
     score = 0;
     shotsFired = 0;
     shotsHit = 0;
+    escalationWave = 1;
+    slowMoTimer = 0;
+    hud.hideVictoryBanner();
+    level.setExtractionOpen(false);
+    level.emergencyLight.color.setHex(0xff2820);
     startScreen.classList.add('hidden');
     requestLock();
 
@@ -204,10 +236,12 @@ async function bootstrap() {
     } else {
       cutscene.abortToGameplay();
       document.getElementById('hud')?.classList.remove('hud-hidden');
+      level.updateBreachDoorBlast(2.0);
       level.setAllLightsPower(1.0);
       player.resetToSpawn();
       weapon.refillAmmo();
       weapon.setActiveWeaponImmediate('rifle');
+      runStartTime = elapsedTime;
       setMissionStage(0);
       drones.startMission(false);
     }
@@ -243,6 +277,23 @@ async function bootstrap() {
         setMissionStage(2);
         drones.disableSpawner();
         hud.showScorePopup('+300 SPAWNER PURGED');
+      }
+    },
+    triggerStim: () => {
+      playerHp = maxHp;
+      stimCooldown = 6.0;
+      weapon.triggerStimAnimation();
+      hud.triggerStimFlash();
+      audio.play('stim_inject', 0.92, 1.0);
+    },
+    triggerVictoryPreview: () => {
+      drones.clearAll();
+      triggerLiveVictoryFinale();
+    },
+    simulateWalkForward: (steps: number) => {
+      // Steps forward along player yaw for stair physics testing!
+      for (let i = 0; i < steps; i++) {
+        player.update(0.016, elapsedTime, worldCamera, level.colliders, level.walkableSurfaces, 0, false);
       }
     },
     restockAmmo: () => {
@@ -352,9 +403,25 @@ async function bootstrap() {
       if (stimCooldown <= 0 && playerHp < maxHp) {
         playerHp = maxHp;
         stimCooldown = 6.0;
-        audio.play('cutscene_visor', 0.65, 1.32);
+        weapon.triggerStimAnimation();
+        hud.triggerStimFlash();
+        audio.play('stim_inject', 0.95, 1.0);
         hud.showToast('STIM SHOT // +HP RESTORED', 1.3);
       }
+    }
+    // Start next harder Escalation Wave right from the live Victory state (keeping your 24K Gold Mastery Camo!)
+    if (e.code === 'KeyN' && !e.repeat && missionStage === 3 && !cutscene.active) {
+      escalationWave++;
+      hud.hideVictoryBanner();
+      level.setExtractionOpen(false);
+      level.emergencyLight.color.setHex(0xff2820);
+      playerHp = maxHp;
+      weapon.refillAmmo();
+      runStartTime = elapsedTime;
+      setMissionStage(0);
+      drones.startMission(false);
+      hud.showScorePopup(`ESCALATION WAVE ${escalationWave}`);
+      audio.play('cutscene_visor', 0.85, 0.95);
     }
     if (e.code === 'KeyT') {
       startScreen.classList.add('hidden');
@@ -450,10 +517,18 @@ async function bootstrap() {
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const rawDt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
+    if (rawDt > 0) fpsSmooth = THREE.MathUtils.lerp(fpsSmooth, 1 / rawDt, 0.08);
+
+    // Final-Kill Dramatic Bullet-Time Slow Motion!
+    let timeScale = 1.0;
+    if (slowMoTimer > 0) {
+      slowMoTimer = Math.max(0, slowMoTimer - rawDt);
+      timeScale = THREE.MathUtils.lerp(1.0, 0.24, Math.min(1, slowMoTimer / 0.45));
+    }
+    const dt = rawDt * timeScale;
     elapsedTime += dt;
-    if (dt > 0) fpsSmooth = THREE.MathUtils.lerp(fpsSmooth, 1 / dt, 0.08);
 
     const inLiveCombat = gameStarted && !cutscene.active && startScreen.classList.contains('hidden');
 
@@ -531,15 +606,12 @@ async function bootstrap() {
         }, 120);
         if (playerHp <= 0 && inLiveCombat) {
           audio.play('drone_explode', 0.85, 0.72);
-          endRunOverlay(false);
+          triggerKiaOverlay();
         }
       },
       () => {
         if (missionStage === 2 && inLiveCombat) {
-          setMissionStage(3);
-          score += 500;
-          audio.play('kill_confirm', 0.95, 0.92);
-          endRunOverlay(true);
+          triggerLiveVictoryFinale();
         }
       }
     );
@@ -558,11 +630,15 @@ async function bootstrap() {
         ? 'Push cover-to-cover: Activate North Security Override [E]'
         : missionStage === 1
           ? 'Climb East stairs: Purge Catwalk Drone Relay [E]'
-          : 'Spawner disabled — Eliminate remaining drones';
+          : missionStage === 2
+            ? 'Spawner disabled — Eliminate remaining drones'
+            : 'EXTRACTION VAULT OPEN — Explore Gold Armory or Press [N]';
     const objectiveCounterText =
       missionStage < 2
         ? `${drones.drones.length} HOSTILES`
-        : `${drones.drones.length} LEFT`;
+        : missionStage === 2
+          ? `${drones.drones.length} LEFT`
+          : 'CLEARED';
 
     hud.update(
       dt,
@@ -580,13 +656,23 @@ async function bootstrap() {
         needsAmmo: weapon.needsAmmoRestock(),
         objectiveTitle,
         objectiveCounterText,
-        activeObjectivePos: activeTerm ? activeTerm.position : null,
-        activeObjectiveLabel: activeTerm ? activeTerm.label : '',
+        activeObjectivePos:
+          activeTerm
+            ? activeTerm.position
+            : missionStage === 3
+              ? level.extractionPos
+              : null,
+        activeObjectiveLabel:
+          activeTerm
+            ? activeTerm.label
+            : missionStage === 3
+              ? 'EXTRACTION VAULT'
+              : '',
         nearObjective,
         score,
         shotsFired,
         shotsHit,
-        wave: missionStage + 1,
+        wave: escalationWave,
         fps: fpsSmooth,
       },
       drones.drones,

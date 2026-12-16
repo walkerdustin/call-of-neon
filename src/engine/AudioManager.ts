@@ -28,6 +28,10 @@ const SFX_FILES = [
   'cutscene_lights',
   'cutscene_visor',
   'cutscene_riser',
+  'c4_beep',
+  'c4_breach_boom',
+  'stim_inject',
+  'victory_fanfare',
   'voice_hook',
   'ambient_bay',
 ] as const;

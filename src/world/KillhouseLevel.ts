@@ -39,9 +39,14 @@ export interface KillhouseData {
   minimapRects: MinimapRect[];
   lightBanks: FloodlightBank[];
   emergencyLight: THREE.PointLight;
+  extractionPos: THREE.Vector3;
   update: (time: number, dt: number) => void;
   setLightBankPower: (bankIndex: number, power: number) => void;
   setAllLightsPower: (power: number) => void;
+  resetBreachDoor: () => void;
+  setC4ChargeState: (visible: boolean, slapProgress: number, ledOn: boolean) => void;
+  updateBreachDoorBlast: (tSinceBlast: number) => void;
+  setExtractionOpen: (open: boolean) => void;
 }
 
 function makeFacilitySignTexture(title: string, subtitle: string, accentHex = '#c83434'): THREE.CanvasTexture {
@@ -468,11 +473,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   ceiling.position.set(-0.5, H, -0.25);
   group.add(ceiling);
 
-  // --- A. NORTH WALL (Far Security Control Room end, Z = -14.0) ---
-  addBox(19.6, H, 0.8, 0.2, H / 2, -14.2, concreteWallMat, { collide: true });
+  // --- A. NORTH WALL WITH REAL OPENABLE BLAST DOORWAY -> GOLDEN EXTRACTION VAULT! (Z = -14.0) ---
+  // Left & Right North wall segments + header above the 4.2m x 2.8m Extraction Blast Doorway!
+  addBox(7.8, H, 0.8, -6.0, H / 2, -14.2, concreteWallMat, { collide: true });
+  addBox(7.8, H, 0.8, 6.0, H / 2, -14.2, concreteWallMat, { collide: true });
+  addBox(4.4, H - 2.8, 0.8, 0.0, 2.8 + (H - 2.8) / 2, -14.2, concreteWallMat, { collide: true });
 
-  // 45° Chamfered NW Concrete Corner Bulkhead (leave NE landing clear for the North Catwalk Staircase!)
-  addBox(4.8, H, 0.7, -7.8, H / 2, -12.3, concreteWallMat, { collide: true, rotY: Math.PI / 4 });
+  // 45° Chamfered NW Concrete Corner Bulkhead (NO giant rotated AABB -> tight corner collision box!)
+  addBox(4.8, H, 0.7, -7.8, H / 2, -12.3, concreteWallMat, { collide: false, rotY: Math.PI / 4 });
+  colliders.push(new THREE.Box3(new THREE.Vector3(-9.5, 0, -14.2), new THREE.Vector3(-7.4, H, -11.8)));
   addBox(0.35, H, 0.35, -6.2, H / 2, -13.7, darkSteelMat);
   addBox(0.35, H, 0.35, 6.6, H / 2, -13.7, darkSteelMat);
 
@@ -500,16 +509,109 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   // Armored ballistic glass top viewing strip above the shield wall
   addBox(0.10, 1.05, 3.0, -8.0, 3.05, 2.7, ballisticGlassMat, { los: false });
 
-  // --- C. SOUTH RECESSED STAGING VESTIBULE (Entry Corridor with Angled Funnels — clear landing for SE Catwalk Stairs!) ---
-  addBox(4.8, H, 0.7, -7.2, H / 2, 8.6, concreteWallMat, { collide: true, rotY: -Math.PI / 4 });
-  addBox(4.4, H, 0.7, 8.2, H / 2, 10.6, concreteWallMat, { collide: true, rotY: Math.PI / 4 });
-  // Vestibule side walls & South Back Wall
+  // --- C. SOUTH RECESSED STAGING VESTIBULE + EXTERIOR C4 BREACH CORRIDOR (Z = +13.5 .. +19.6)! ---
+  // Use collide: false on 45° angled walls so rotated Box3 AABBs NEVER create invisible walls blocking the stairs!
+  addBox(4.8, H, 0.7, -7.2, H / 2, 8.6, concreteWallMat, { collide: false, rotY: -Math.PI / 4 });
+  colliders.push(new THREE.Box3(new THREE.Vector3(-9.2, 0, 7.2), new THREE.Vector3(-6.8, H, 9.6)));
+  addBox(4.4, H, 0.7, 8.2, H / 2, 10.8, concreteWallMat, { collide: false, rotY: Math.PI / 4 });
+  colliders.push(new THREE.Box3(new THREE.Vector3(7.4, 0, 10.0), new THREE.Vector3(10.0, H, 13.6)));
   addBox(0.7, H, 4.4, -5.7, H / 2, 11.4, concreteWallMat, { collide: true });
-  addBox(0.7, H, 3.2, 6.6, H / 2, 12.2, concreteWallMat, { collide: true });
-  addBox(13.2, H, 0.8, 0.4, H / 2, 13.5, concreteWallMat, { collide: true });
+  addBox(0.7, H, 3.2, 6.8, H / 2, 12.2, concreteWallMat, { collide: true });
+
+  // South Breach Bulkhead Wall SPLIT around a real 2.8m x 2.75m Armored Breach Doorway at X = [-1.4..+1.4], Z = 13.5!
+  addBox(4.4, H, 0.8, -3.6, H / 2, 13.5, concreteWallMat, { collide: true });
+  addBox(5.2, H, 0.8, 4.0, H / 2, 13.5, concreteWallMat, { collide: true });
+  addBox(3.0, H - 2.75, 0.8, 0.0, 2.75 + (H - 2.75) / 2, 13.5, concreteWallMat, { collide: true });
+  // Heavy Steel Breach Doorway Jamb & Lintel Frame
+  addBox(0.24, 2.85, 0.96, -1.48, 1.425, 13.5, darkSteelMat);
+  addBox(0.24, 2.85, 0.96,  1.48, 1.425, 13.5, darkSteelMat);
+  addBox(3.20, 0.24, 0.98,  0.0,  2.84,  13.5, darkSteelMat);
+  addBox(3.16, 0.14, 1.00,  0.0,  2.76,  13.5, hazardMat);
+
   addBox(12.2, 0.45, 4.2, 0.4, 3.9, 11.4, darkSteelMat);
   addBox(0.12, 2.0, 3.6, -5.3, 2.1, 11.3, woodSlatMat);
   addBox(0.12, 2.0, 2.6, 6.2, 2.1, 12.1, crimsonWallMat);
+
+  // EXTERIOR BREACH ENTRY CORRIDOR (Outside the room: Z = +13.5 .. +19.5, X = -4.2 .. +4.2!)
+  const extFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 7.0), floorMat);
+  extFloor.rotation.x = -Math.PI / 2;
+  extFloor.position.set(0, 0, 16.5);
+  extFloor.receiveShadow = true;
+  group.add(extFloor);
+
+  addBox(9.0, 0.4, 7.0, 0, 3.7, 16.5, darkSteelMat); // Exterior low tactical corridor ceiling
+  addBox(0.7, 3.8, 6.8, -4.1, 1.9, 16.5, concreteWallMat, { collide: true });
+  addBox(0.7, 3.8, 6.8,  4.1, 1.9, 16.5, concreteWallMat, { collide: true });
+  addBox(9.0, 3.8, 0.7,  0.0, 1.9, 19.6, concreteWallMat, { collide: true });
+  // Thick Left Concrete Side-Cover Buttress right beside the breach door so player takes cover on the left!
+  addBox(1.55, 3.5, 0.85, -2.35, 1.75, 14.32, pillarConcreteMat, { collide: true });
+  addBox(1.60, 0.24, 0.88, -2.35, 1.20, 14.32, hazardMat);
+  addBox(0.14, 3.5, 0.14, -1.56, 1.75, 14.74, darkSteelMat);
+
+  // Exterior Corridor Sign & Gritty Amber Industrial Bulkhead Lamp
+  const extSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.8, 0.62),
+    new THREE.MeshStandardMaterial({
+      map: makeFacilitySignTexture('SECTOR 04 // BREACH', 'HOSTILE DRONES DETECTED INSIDE', '#c83434'),
+      roughness: 0.42,
+    })
+  );
+  extSign.position.set(0, 3.16, 13.92);
+  group.add(extSign);
+
+  const extLight = new THREE.PointLight(0xffcb8c, 11.0, 12.0, 1.5);
+  extLight.position.set(-0.6, 3.25, 15.8);
+  group.add(extLight);
+
+  // PHYSICAL BREAKABLE ARMORED BREACH DOOR PANELS (Closed during C4 plant -> BLOWN INWARD OFF HINGES!)
+  const breachDoorSignTex = makeFacilitySignTexture('BREACH', 'BLAST LOCKED', '#d49a1a');
+  const buildBreachDoorLeaf = (side: -1 | 1) => {
+    const leaf = new THREE.Group();
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.36, 2.72, 0.18), darkSteelMat);
+    leaf.add(panel);
+    const ribTop = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.16, 0.23), gunmetalSteelMat);
+    ribTop.position.set(0, 0.85, 0);
+    leaf.add(ribTop);
+    const ribMid = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.16, 0.23), gunmetalSteelMat);
+    ribMid.position.set(0, -0.05, 0);
+    leaf.add(ribMid);
+    const haz = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.22, 0.21), hazardMat);
+    haz.position.set(0, -0.95, 0);
+    leaf.add(haz);
+    const stencil = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.86, 0.34),
+      new THREE.MeshStandardMaterial({ map: breachDoorSignTex, roughness: 0.45 })
+    );
+    stencil.position.set(0, 0.38, 0.10);
+    leaf.add(stencil);
+    leaf.position.set(side * 0.69, 1.36, 13.52);
+    group.add(leaf);
+    return leaf;
+  };
+  const breachDoorL = buildBreachDoorLeaf(-1);
+  const breachDoorR = buildBreachDoorLeaf(1);
+
+  // 3D C4 BREACHING CHARGE mounted cleanly onto the exterior face of the closed Breach Door!
+  const c4Obj = assets.models.c4Charge.scene.clone(true);
+  c4Obj.scale.setScalar(1.18);
+  c4Obj.position.set(-0.14, 1.36, 13.66);
+  c4Obj.visible = false;
+  let c4LedMat: THREE.MeshStandardMaterial | null = null;
+  c4Obj.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.name === 'C4Led') {
+      c4LedMat = (o.material as THREE.MeshStandardMaterial).clone();
+      o.material = c4LedMat;
+    }
+  });
+  group.add(c4Obj);
+
+  const c4Light = new THREE.PointLight(0xff1e1e, 0, 3.2, 1.8);
+  c4Light.position.set(-0.14, 1.36, 13.85);
+  group.add(c4Light);
+
+  const breachFlashLight = new THREE.PointLight(0xff9238, 0, 18.0, 1.5);
+  breachFlashLight.position.set(0, 1.5, 13.6);
+  group.add(breachFlashLight);
 
   // --- D. EAST WALL + CLIMBABLE DUAL-STAIR OBSERVATION CATWALK MEZZANINE (X = +7.3..+9.6, Y = 3.25m!) ---
   addBox(0.8, H, 24.4, 10.0, H / 2, -2.0, concreteWallMat, { collide: true });
@@ -584,12 +686,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       addBox(0.06, 1.0, 0.06, stairX - stairW * 0.5, py + 0.48, pz, gunmetalSteelMat);
     }
 
-    // Smooth walkable ramp math for PlayerController!
-    const minZ = Math.min(zBottom, zTop) - 0.15;
-    const maxZ = Math.max(zBottom, zTop) + 0.15;
+  // Smooth wide walkable ramp math for PlayerController (generous landing entry, zero snagging!)
+    const minZ = Math.min(zBottom, zTop) - 0.35;
+    const maxZ = Math.max(zBottom, zTop) + 0.35;
     walkableSurfaces.push({
-      minX: 7.20,
-      maxX: 9.60,
+      minX: 7.05,
+      maxX: 9.65,
       minZ,
       maxZ,
       getY: (_x, z) => {
@@ -603,10 +705,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   buildCatwalkStairs(8.3, 4.1);    // South-East Ascent Staircase!
   buildCatwalkStairs(-11.8, -7.6); // North-East Descent Staircase!
 
-  // Structural steel support columns under Catwalk
+  // Structural steel support columns under Catwalk (only collide below deck Y < 3.15 so walking on top NEVER snags!)
   for (const cz of [-7.4, -3.6, 0.2, 4.0]) {
-    addBox(0.28, CATWALK_Y, 0.28, 7.42, CATWALK_Y / 2, cz, darkSteelMat, { collide: true, castShadow: false });
-    addBox(0.42, 0.10, 0.42, 7.42, 0.05, cz, gunmetalSteelMat);
+    addBox(0.26, CATWALK_Y - 0.15, 0.26, 7.36, (CATWALK_Y - 0.15) / 2, cz, darkSteelMat, { collide: true, castShadow: false });
+    addBox(0.40, 0.10, 0.40, 7.36, 0.05, cz, gunmetalSteelMat);
   }
 
   // Under-catwalk Server / Comms Cabinets (dense tactical tech under mezzanine!)
@@ -990,32 +1092,97 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   officeLight.position.set(0, 5.1, -12.4);
   group.add(officeLight);
 
-  // Armored Steel Double Blast Doors underneath Security Office
-  const doorModel = assets.models.facilityProps.scene.getObjectByName('BlastDoor');
-  if (doorModel) {
-    const dClone = doorModel.clone(true);
-    dClone.position.set(0, 0, -13.68);
-    dClone.scale.set(1.0, 0.84, 1.0);
-    dClone.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.receiveShadow = true;
-        shootableMeshes.push(o);
-      }
-    });
-    group.add(dClone);
-    // Heavy bolted steel lintel frame around blast doors
-    addBox(4.4, 0.24, 0.35, 0, 2.75, -13.65, darkSteelMat);
-  }
+  // OPENABLE NORTH ARMORED DOUBLE BLAST DOORS (recessed cleanly inside wall pocket Z = -14.22 so sliding open hides 100% cleanly!)
+  const northDoorL = new THREE.Mesh(new THREE.BoxGeometry(2.12, 2.80, 0.22), darkSteelMat);
+  northDoorL.position.set(-1.07, 1.40, -14.22);
+  northDoorL.receiveShadow = true;
+  group.add(northDoorL);
+  shootableMeshes.push(northDoorL);
+
+  const northDoorR = new THREE.Mesh(new THREE.BoxGeometry(2.12, 2.80, 0.22), darkSteelMat);
+  northDoorR.position.set(1.07, 1.40, -14.22);
+  northDoorR.receiveShadow = true;
+  group.add(northDoorR);
+  shootableMeshes.push(northDoorR);
+
+  // Hazard strip & vertical seam on North Blast Doors
+  const ndStripL = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.22, 0.24), hazardMat);
+  ndStripL.position.set(0, -1.05, 0);
+  northDoorL.add(ndStripL);
+  const ndStripR = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.22, 0.24), hazardMat);
+  ndStripR.position.set(0, -1.05, 0);
+  northDoorR.add(ndStripR);
+
+  // Heavy bolted steel lintel frame around North Blast Doors
+  addBox(4.5, 0.24, 0.42, 0, 2.82, -13.85, darkSteelMat);
+  const northDoorCollider = new THREE.Box3(
+    new THREE.Vector3(-2.15, 0, -14.35),
+    new THREE.Vector3(2.15, 2.85, -13.65)
+  );
+  colliders.push(northDoorCollider);
+
+  // SUNLIT GOLDEN EXTRACTION VAULT & GOLD MASTERY ARMORY BEHIND THE NORTH BLAST DOORS!
+  const vaultFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 8.0), floorMat);
+  vaultFloor.rotation.x = -Math.PI / 2;
+  vaultFloor.position.set(0, 0, -17.8);
+  vaultFloor.receiveShadow = true;
+  group.add(vaultFloor);
+
+  addBox(9.0, 0.35, 8.0, 0, 4.4, -17.8, darkSteelMat); // Vault roof
+  addBox(0.7, 4.6, 8.0, -4.3, 2.3, -17.8, woodSlatMat, { collide: true });
+  addBox(0.7, 4.6, 8.0,  4.3, 2.3, -17.8, woodSlatMat, { collide: true });
+  addBox(9.0, 4.6, 0.7,  0.0, 2.3, -21.6, concreteWallMat, { collide: true });
+
+  // Glowing Emerald Extraction Banner + Golden Trophy Pedestal inside Vault!
+  const extVaultSignTex = makeFacilitySignTexture('EXTRACTION OPEN', '24K GOLD MASTERY UNLOCKED // PRESS [N] FOR NEXT WAVE', '#26d874');
+  const extVaultSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.8, 1.35),
+    new THREE.MeshStandardMaterial({
+      map: extVaultSignTex,
+      emissiveMap: extVaultSignTex,
+      emissive: new THREE.Color(0x55aa77),
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
+    })
+  );
+  extVaultSign.position.set(0, 2.85, -21.18);
+  group.add(extVaultSign);
+
+  // Golden Mastery Pedestal & Rotating 24K Trophy Core inside Extraction Vault!
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xf5c542,
+    metalness: 0.96,
+    roughness: 0.16,
+    emissive: new THREE.Color(0xd4961a),
+    emissiveIntensity: 0.35,
+  });
+  addBox(1.3, 0.92, 1.3, 0, 0.46, -18.2, darkSteelMat, { collide: true });
+  addBox(1.36, 0.10, 1.36, 0, 0.94, -18.2, goldMat);
+  const trophyCube = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), goldMat);
+  trophyCube.position.set(0, 1.65, -18.2);
+  group.add(trophyCube);
+
+  const vaultSunLight = new THREE.PointLight(0xffdf96, 18.0, 14.0, 1.4);
+  vaultSunLight.position.set(0, 3.6, -17.8);
+  group.add(vaultSunLight);
+
+  const vaultBeamMat = createVolumetricBeamMaterial(0xffd478, 0.085);
+  const vaultBeam = new THREE.Mesh(new THREE.ConeGeometry(2.6, 4.4, 24, 1, true), vaultBeamMat);
+  vaultBeam.position.set(0, 2.2, -18.2);
+  group.add(vaultBeam);
+
+  let extractionOpenTarget = 0;
+  let extractionOpenProgress = 0;
+  const extractionPos = new THREE.Vector3(0, 1.2, -18.2);
 
   // ===================== 7. STRUCTURAL STEEL TRUSSES, OVERHEAD HVAC DUCTWORK & WALL GRAPHICS =====================
+  // Wall steel pilasters anchored cleanly to West & East walls (keep East stair & catwalk corridor 100% unobstructed!)
   for (const bz of [-10.0, -5.0, 0.0, 5.0]) {
-    // Structural ceiling steel I-beams spanning full width
     addBox(19.6, 0.44, 0.36, 0.4, H - 0.22, bz, darkSteelMat);
-    // Wall steel pilasters anchored cleanly to West & East walls
     if (bz <= 0.5) {
       addBox(0.45, H, 0.48, -8.75, H / 2, bz, darkSteelMat, { collide: true });
     }
-    addBox(0.45, H, 0.48, 9.55, H / 2, bz, darkSteelMat, { collide: true });
+    addBox(0.22, H, 0.36, 9.62, H / 2, bz, darkSteelMat, { collide: false });
   }
 
   // Overhead rectangular galvanized steel HVAC Ventilation Duct running down the West ceiling line!
@@ -1192,6 +1359,80 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     }
   };
 
+  const resetBreachDoor = () => {
+    breachDoorL.position.set(-0.69, 1.36, 13.52);
+    breachDoorL.rotation.set(0, 0, 0);
+    breachDoorR.position.set( 0.69, 1.36, 13.52);
+    breachDoorR.rotation.set(0, 0, 0);
+    c4Obj.visible = false;
+    c4Light.intensity = 0;
+    breachFlashLight.intensity = 0;
+  };
+
+  const setC4ChargeState = (visible: boolean, slapProgress: number, ledOn: boolean) => {
+    c4Obj.visible = visible;
+    // Animate C4 slapping firmly from operator's hand (Z=14.15) flat onto the steel door face (Z=13.64)!
+    const p = THREE.MathUtils.clamp(slapProgress, 0, 1);
+    const ease = 1 - Math.pow(1 - p, 3);
+    c4Obj.position.set(-0.14, THREE.MathUtils.lerp(1.18, 1.36, ease), THREE.MathUtils.lerp(14.12, 13.64, ease));
+    c4Obj.rotation.set(THREE.MathUtils.lerp(-0.35, 0, ease), 0, THREE.MathUtils.lerp(0.18, 0, ease));
+    if (c4LedMat) {
+      c4LedMat.emissiveIntensity = ledOn ? 14.0 : 0.4;
+    }
+    c4Light.intensity = visible && ledOn ? 3.5 : 0;
+  };
+
+  const updateBreachDoorBlast = (tSinceBlast: number) => {
+    c4Obj.visible = false;
+    c4Light.intensity = 0;
+    // Bright directional breach flash right inside the doorway!
+    breachFlashLight.intensity = tSinceBlast >= 0 && tSinceBlast < 0.35 ? 36 * Math.exp(-tSinceBlast * 12) : 0;
+
+    // Physically fling BOTH heavy armored steel door leaves INWARD off their hinges onto the Staging Vestibule floor!
+    const flyT = THREE.MathUtils.clamp(tSinceBlast / 0.58, 0, 1);
+    const easeOut = 1 - Math.pow(1 - flyT, 2.4);
+    const arcY = Math.sin(flyT * Math.PI) * 0.45;
+
+    // Left leaf blows inward & left, slamming flat onto the floor at (-1.55, 0.12, 10.6)!
+    breachDoorL.position.set(
+      THREE.MathUtils.lerp(-0.69, -1.75, easeOut),
+      THREE.MathUtils.lerp(1.36, 0.12, easeOut) + arcY,
+      THREE.MathUtils.lerp(13.52, 10.45, easeOut)
+    );
+    breachDoorL.rotation.set(
+      THREE.MathUtils.lerp(0, -Math.PI * 0.49, easeOut),
+      THREE.MathUtils.lerp(0, 0.38, easeOut),
+      THREE.MathUtils.lerp(0, -0.22, easeOut)
+    );
+
+    // Right leaf blows inward & right, slamming flat onto the floor at (+1.95, 0.12, 10.1)!
+    breachDoorR.position.set(
+      THREE.MathUtils.lerp(0.69, 2.05, easeOut),
+      THREE.MathUtils.lerp(1.36, 0.12, easeOut) + arcY * 0.85,
+      THREE.MathUtils.lerp(13.52, 9.95, easeOut)
+    );
+    breachDoorR.rotation.set(
+      THREE.MathUtils.lerp(0, -Math.PI * 0.50, easeOut),
+      THREE.MathUtils.lerp(0, -0.46, easeOut),
+      THREE.MathUtils.lerp(0, 0.18, easeOut)
+    );
+  };
+
+  const setExtractionOpen = (open: boolean) => {
+    extractionOpenTarget = open ? 1 : 0;
+    if (open) {
+      // Remove blocking collider so player can walk straight into the sunlit Extraction Vault!
+      northDoorCollider.min.set(999, 999, 999);
+      northDoorCollider.max.set(999, 999, 999);
+    } else {
+      northDoorCollider.min.set(-2.15, 0, -14.35);
+      northDoorCollider.max.set(2.15, 2.85, -13.65);
+      extractionOpenProgress = 0;
+      northDoorL.position.x = -1.07;
+      northDoorR.position.x = 1.07;
+    }
+  };
+
   const update = (time: number, dt: number) => {
     for (let b = 0; b < lightBanks.length; b++) {
       const bank = lightBanks[b];
@@ -1202,6 +1443,18 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       for (const bm of bank.beamMaterials) bm.uniforms.uOpacity.value = 0.042 * p;
       for (const dm of bank.diffuserMaterials) dm.emissiveIntensity = 0.1 + 2.7 * p;
     }
+
+    // Smooth hydraulic North Blast Door slide-open animation on Victory!
+    if (Math.abs(extractionOpenProgress - extractionOpenTarget) > 0.001) {
+      extractionOpenProgress = THREE.MathUtils.lerp(extractionOpenProgress, extractionOpenTarget, Math.min(1, dt * 2.2));
+      northDoorL.position.x = THREE.MathUtils.lerp(-1.07, -3.15, extractionOpenProgress);
+      northDoorR.position.x = THREE.MathUtils.lerp( 1.07,  3.15, extractionOpenProgress);
+    }
+
+    // Gentle golden trophy float & rotation inside Extraction Vault
+    trophyCube.rotation.y = time * 1.1;
+    trophyCube.rotation.x = Math.sin(time * 0.9) * 0.25;
+    trophyCube.position.y = 1.65 + Math.sin(time * 2.2) * 0.10;
 
     const posAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < dustCount; i++) {
@@ -1222,8 +1475,13 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     minimapRects,
     lightBanks,
     emergencyLight,
+    extractionPos,
     update,
     setLightBankPower,
     setAllLightsPower,
+    resetBreachDoor,
+    setC4ChargeState,
+    updateBreachDoorBlast,
+    setExtractionOpen,
   };
 }
