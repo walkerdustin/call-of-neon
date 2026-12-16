@@ -103,48 +103,71 @@ async function main() {
       console.log('CAPTURED:', filename);
     };
 
-    // Wait until all PBR assets & GLBs finish loading!
-    for (let i = 0; i < 60; i++) {
+    // Wait until all 4K PBR assets, 12 photoscanned props & GPU shader warmup finish!
+    for (let i = 0; i < 160; i++) {
       const ready = await evalJs(`!document.getElementById('start-actions')?.classList.contains('hidden')`);
       if (ready) break;
       await sleep(250);
     }
     await sleep(600);
-    await snap('01_start_screen.png');
+    await snap('v2_01_start_screen.png');
+
+    // Attach real frame-hitch tracker to verify ZERO 3-second freezes during cutscene & firing!
+    await evalJs(`
+      window.__HITCH_STATS__ = { maxMs: 0, frames: 0, last: performance.now() };
+      function trackFrame(now) {
+        const dt = now - window.__HITCH_STATS__.last;
+        window.__HITCH_STATS__.last = now;
+        window.__HITCH_STATS__.frames++;
+        if (window.__HITCH_STATS__.frames > 4 && dt > window.__HITCH_STATS__.maxMs) {
+          window.__HITCH_STATS__.maxMs = dt;
+        }
+        requestAnimationFrame(trackFrame);
+      }
+      requestAnimationFrame(trackFrame);
+    `);
 
     // Trigger 5-second Trailer Hook Cutscene!
     await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
     await sleep(1450);
-    await snap('02_cutscene_visor_boot.png');
+    await snap('v2_02_cutscene_visor_boot.png');
 
-    await sleep(900); // ~2.35s: Hero rifle charging handle rack!
-    await snap('03_cutscene_rifle_rack.png');
+    await sleep(900); // ~2.35s: Hero SCAR charging handle rack!
+    await snap('v2_03_cutscene_rifle_rack.png');
 
     await sleep(1300); // ~3.65s: Hero drone crimson laser sweep!
-    await snap('04_cutscene_drone_laser.png');
+    await snap('v2_04_cutscene_drone_laser.png');
 
     await sleep(1950); // ~5.60s: Seamless handoff into live combat!
-    await snap('05_gameplay_hipfire.png');
+    await snap('v2_05_gameplay_hipfire.png');
 
-    // Aim Down Sights through Holographic Reflex Sight!
+    // Aim Down Sights through razor-thin Curved BO4 Reflex Sight!
     await evalJs(`window.__CALL_OF_NEON__.setAds(true)`);
     await sleep(650);
-    await snap('06_gameplay_ads.png');
+    await snap('v2_06_gameplay_ads.png');
 
-    // Fire burst in ADS!
-    await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
-    await sleep(25);
-    await snap('07_gameplay_firing.png');
+    // Fire rapid 5-round burst in ADS to verify recoil climb, muzzle flash, brass shell & zero stutter!
+    for (let b = 0; b < 5; b++) {
+      await evalJs(`window.__CALL_OF_NEON__.fireOnce()`);
+      if (b === 1) {
+        await sleep(20);
+        await snap('v2_07_gameplay_firing.png');
+      } else {
+        await sleep(95);
+      }
+    }
 
     // Return to hipfire & trigger BO4 Weapon Inspect!
     await evalJs(`window.__CALL_OF_NEON__.setAds(false)`);
     await sleep(450);
     await evalJs(`window.__CALL_OF_NEON__.triggerInspect()`);
     await sleep(1100);
-    await snap('08_weapon_inspect.png');
+    await snap('v2_08_weapon_inspect.png');
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
+    const hitch = await evalJs(`JSON.stringify(window.__HITCH_STATS__)`);
     console.log('PERF:', perf);
+    console.log('HITCH STATS:', hitch);
     console.log('CONSOLE LOGS:', logs.length ? logs.join('\n') : '(clean - zero errors!)');
     ws.close();
   } finally {

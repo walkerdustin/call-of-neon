@@ -71,7 +71,7 @@ export class HudController {
   pushKillFeed(droneLabel: string, crit: boolean): void {
     const entry = document.createElement('div');
     entry.className = 'kf-entry';
-    entry.innerHTML = `<span class="kf-actor">RECON-04</span><span class="kf-weapon">[NX-7${crit ? ' CRIT' : ''}]</span><span class="kf-victim">${droneLabel}</span>`;
+    entry.innerHTML = `<span class="kf-actor">RECON-04</span><span class="kf-weapon">[SCAR-H${crit ? ' CRIT' : ''}]</span><span class="kf-victim">${droneLabel}</span>`;
     this.killFeed.appendChild(entry);
     setTimeout(() => entry.remove(), 3500);
   }

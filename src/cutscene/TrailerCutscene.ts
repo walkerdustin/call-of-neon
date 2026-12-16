@@ -173,12 +173,12 @@ export class TrailerCutscene {
     this.postfx.setVignetteDarkness(0.56 - THREE.MathUtils.smoothstep(t, 4.2, 5.0) * 0.08 + dropImpact * 0.14);
 
     // 5. HERO RIFLE PRESENTATION & CHARGING HANDLE RACK (1.82s -> 3.05s)
-    const hipPos = new THREE.Vector3(0.165, -0.175, -0.34);
-    const hipRot = new THREE.Euler(0.015, 0.035, -0.015);
-    const lowPos = new THREE.Vector3(0.20, -0.30, -0.31);
+    const hipPos = new THREE.Vector3(0.175, -0.195, -0.35);
+    const hipRot = new THREE.Euler(0.015, 0.032, -0.015);
+    const lowPos = new THREE.Vector3(0.21, -0.32, -0.32);
     const lowRot = new THREE.Euler(-0.32, 0.25, 0.14);
-    const heroRackPos = new THREE.Vector3(0.045, -0.145, -0.285);
-    const heroRackRot = new THREE.Euler(0.11, 0.42, -0.34);
+    const heroRackPos = new THREE.Vector3(0.055, -0.165, -0.295);
+    const heroRackRot = new THREE.Euler(0.12, 0.44, -0.32);
 
     if (t < 1.75) {
       // Low-ready rising slightly as floodlights come online
