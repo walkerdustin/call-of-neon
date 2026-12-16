@@ -235,28 +235,40 @@ async function bootstrap() {
     }
   });
 
-  const requestLock = () => {
+  const requestPointerOnly = () => {
     try {
       const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
       if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {
       // ignore if user gesture declined
     }
-    try {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+  };
+
+  const requestLock = (enterFullscreen = false) => {
+    if (enterFullscreen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      try {
         const fs = document.documentElement.requestFullscreen();
         if (fs && typeof fs.then === 'function') {
-          fs.then(() => lockBrowserGameKeys()).catch(() => {});
+          fs.then(() => {
+            lockBrowserGameKeys();
+            requestPointerOnly();
+          }).catch(() => {
+            requestPointerOnly();
+          });
+          return;
         }
-      } else {
-        lockBrowserGameKeys();
+      } catch {
+        // fallback to pointer lock only
       }
-    } catch {
-      // ignore if fullscreen declined (e.g. headless browser)
+    } else if (document.fullscreenElement) {
+      lockBrowserGameKeys();
     }
+    requestPointerOnly();
   };
 
   const startSession = async (withCutscene: boolean) => {
+    // Request fullscreen & pointer lock synchronously inside the click gesture before any await!
+    requestLock(true);
     await audio.resume();
     audio.startAmbient();
     gameStarted = true;
@@ -270,7 +282,6 @@ async function bootstrap() {
     level.setExtractionOpen(false);
     level.emergencyLight.color.setHex(0xff2820);
     startScreen.classList.add('hidden');
-    requestLock();
 
     if (withCutscene) {
       setMissionStage(0);
@@ -478,6 +489,7 @@ async function bootstrap() {
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.setSize(w, h);
     worldCamera.aspect = w / h;
     worldCamera.updateProjectionMatrix();

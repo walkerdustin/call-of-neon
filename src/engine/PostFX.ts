@@ -62,12 +62,13 @@ export class PostFXPipeline {
     const renderPass = new RenderPass(worldScene, worldCamera);
     this.composer.addPass(renderPass);
 
-    // Half-res denoised N8AO = ~3.5x faster on GTX 1070 with identical realistic crevice shadows!
+    // Half-res denoised N8AO sized in EXACT WebGL drawing-buffer pixels (matches EffectComposer DPR!)
+    const drawingSize = renderer.getDrawingBufferSize(new THREE.Vector2());
     this.n8ao = new N8AOPostPass(
       worldScene,
       worldCamera,
-      window.innerWidth,
-      window.innerHeight
+      drawingSize.x,
+      drawingSize.y
     );
     this.n8ao.configuration.aoRadius = 1.8;
     this.n8ao.configuration.distanceFalloff = 0.85;
@@ -127,8 +128,9 @@ export class PostFXPipeline {
   }
 
   setSize(width: number, height: number): void {
+    // EffectComposer.setSize automatically updates renderer AND calls pass.setSize(drawingBufferWidth, drawingBufferHeight)
+    // on EVERY pass (including N8AOPostPass) — never overwrite n8ao with unscaled CSS pixels!
     this.composer.setSize(width, height);
-    this.n8ao.setSize(width, height);
   }
 
   setChromaticPulse(amount: number): void {
