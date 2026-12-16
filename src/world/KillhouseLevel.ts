@@ -504,16 +504,16 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   // --- B. WEST WALL (Stepped OUTWARD for Covered Munitions / Ammo Resupply Alcove!) ---
   // North-West section: X = -9.0, Z = -11.0 .. +0.8
   addBox(0.8, H, 12.2, -9.2, H / 2, -5.0, concreteWallMat, { collide: true });
-  // Warm BO4 wood-slat upper cladding + dark corrugated lower dado on NW wall
-  addBox(0.14, 2.7, 11.4, -8.74, 1.35, -5.0, corrugatedDarkMat);
-  addBox(0.12, 2.5, 11.4, -8.75, 4.05, -5.0, woodSlatMat);
-  addBox(0.18, 0.16, 11.6, -8.72, 2.75, -5.0, darkSteelMat);
-  addBox(0.24, 0.22, 11.6, -8.70, 0.11, -5.0, concreteWallMat); // Architectural baseboard plinth!
+  // Warm BO4 wood-slat upper cladding + dark corrugated lower dado on NW wall (zero vertical/depth overlap!)
+  addBox(0.10, 2.70, 11.4, -8.74, 1.35, -5.0, corrugatedDarkMat);
+  addBox(0.10, 2.54, 11.4, -8.74, 4.13, -5.0, woodSlatMat);
+  addBox(0.16, 0.16, 11.6, -8.71, 2.78, -5.0, darkSteelMat);
+  addBox(0.06, 0.22, 11.6, -8.66, 0.11, -5.0, concreteWallMat); // Architectural baseboard plinth!
 
   // West Munitions Alcove Recessed Walls (X = -11.8 back wall, Z = +1.0 north cheek, Z = +7.0 south cheek!)
   addBox(0.8, H, 6.8, -11.9, H / 2, 4.0, concreteWallMat, { collide: true });
-  addBox(0.14, 2.7, 6.0, -11.44, 1.35, 4.0, corrugatedDarkMat);
-  addBox(0.12, 2.5, 6.0, -11.45, 4.05, 4.0, woodSlatMat);
+  addBox(0.10, 2.70, 6.0, -11.44, 1.35, 4.0, corrugatedDarkMat);
+  addBox(0.10, 2.54, 6.0, -11.44, 4.13, 4.0, woodSlatMat);
   addBox(3.4, H, 0.7, -10.3, H / 2, 0.9, concreteWallMat, { collide: true });
   addBox(3.4, H, 0.7, -10.3, H / 2, 7.1, concreteWallMat, { collide: true });
   // Overhead industrial bulkhead drop over the Munitions Alcove entrance (gives cozy recessed bay feel!)
@@ -545,8 +545,8 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   addBox(3.16, 0.14, 1.04,  0.0,  2.76,  13.5, hazardMat);
 
   addBox(12.2, 0.45, 4.2, 0.4, 3.9, 11.4, darkSteelMat);
-  addBox(0.12, 2.0, 3.6, -5.3, 2.1, 11.3, woodSlatMat);
-  addBox(0.12, 2.0, 2.6, 6.2, 2.1, 12.1, crimsonWallMat);
+  addBox(0.10, 2.0, 3.6, -5.29, 2.1, 11.3, woodSlatMat);
+  addBox(0.10, 2.0, 2.6, 6.39, 2.1, 12.1, crimsonWallMat);
 
   // EXTERIOR BREACH ENTRY CORRIDOR (strictly Z = +13.5 .. +20.0 -> ZERO floor overlap with floorMesh!)
   const extFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 6.5), floorMat);
@@ -555,9 +555,9 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   extFloor.receiveShadow = true;
   group.add(extFloor);
 
-  addBox(9.0, 0.4, 7.0, 0, 3.7, 16.5, darkSteelMat); // Exterior low tactical corridor ceiling
-  addBox(0.7, 3.8, 6.8, -4.1, 1.9, 16.5, concreteWallMat, { collide: true });
-  addBox(0.7, 3.8, 6.8,  4.1, 1.9, 16.5, concreteWallMat, { collide: true });
+  addBox(9.0, 0.4, 6.2, 0, 3.7, 16.9, darkSteelMat); // Exterior low tactical corridor ceiling (strictly Z >= 13.8!)
+  addBox(0.7, 3.8, 6.0, -4.1, 1.9, 16.8, concreteWallMat, { collide: true });
+  addBox(0.7, 3.8, 6.0,  4.1, 1.9, 16.8, concreteWallMat, { collide: true });
   addBox(9.0, 3.8, 0.7,  0.0, 1.9, 19.6, concreteWallMat, { collide: true });
   // Thick Left Concrete Side-Cover Buttress right beside the breach door so player takes cover on the left!
   addBox(1.55, 3.5, 0.85, -2.35, 1.75, 14.32, pillarConcreteMat, { collide: true });
@@ -570,9 +570,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     new THREE.MeshStandardMaterial({
       map: makeFacilitySignTexture('SECTOR 04 // BREACH', 'HOSTILE DRONES DETECTED INSIDE', '#c83434'),
       roughness: 0.42,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     })
   );
-  extSign.position.set(0, 3.16, 13.92);
+  extSign.position.set(0, 3.16, 13.94);
   group.add(extSign);
 
   const extLight = new THREE.PointLight(0xffcb8c, 11.0, 12.0, 1.5);
@@ -596,9 +599,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     leaf.add(haz);
     const stencil = new THREE.Mesh(
       new THREE.PlaneGeometry(0.86, 0.34),
-      new THREE.MeshStandardMaterial({ map: breachDoorSignTex, roughness: 0.45 })
+      new THREE.MeshStandardMaterial({
+        map: breachDoorSignTex,
+        roughness: 0.45,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
     );
-    stencil.position.set(0, 0.38, 0.10);
+    stencil.position.set(0, 0.38, 0.105);
     leaf.add(stencil);
     leaf.position.set(side * 0.69, 1.36, 13.52);
     group.add(leaf);
@@ -629,21 +638,23 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   breachFlashLight.position.set(0, 1.5, 13.6);
   group.add(breachFlashLight);
 
-  // --- D. EAST WALL + CLIMBABLE DUAL-STAIR OBSERVATION CATWALK MEZZANINE (X = +7.3..+9.6, Y = 3.25m!) ---
+  // --- D. EAST WALL + CLIMBABLE DUAL-STAIR OBSERVATION CATWALK MEZZANINE (X = +7.3..+9.49, Y = 3.25m!) ---
+  // Strictly non-overlapping wall layers (concrete inner face = 9.60, cladding = 9.49..9.59, zero coplanar Z-fighting!)
   addBox(0.8, H, 24.4, 10.0, H / 2, -2.0, concreteWallMat, { collide: true });
-  addBox(0.14, 2.7, 23.6, 9.54, 1.35, -2.0, corrugatedDarkMat);
-  addBox(0.12, 3.4, 23.6, 9.55, 4.5, -2.0, crimsonWallMat);
-  addBox(0.18, 0.16, 23.6, 9.52, 2.75, -2.0, darkSteelMat);
+  addBox(0.10, 2.70, 23.6, 9.54, 1.35, -2.0, corrugatedDarkMat);
+  addBox(0.10, 3.34, 23.6, 9.54, 4.53, -2.0, crimsonWallMat);
+  addBox(0.16, 0.16, 23.6, 9.51, 2.78, -2.0, darkSteelMat);
 
-  for (const sz of [-7.0, 1.8]) {
+  // Crisp vertical white accent stripes strictly on upper crimson band, clear of all wall signs & stairs!
+  for (const sz of [-11.4, 1.6]) {
     for (let s = 0; s < 3; s++) {
-      addBox(0.06, 5.4, 0.14, 9.48, 3.1, sz + s * 0.28, stripeWhiteMat);
+      addBox(0.07, 3.18, 0.14, 9.455, 4.53, sz + s * 0.28, stripeWhiteMat);
     }
   }
 
-  // Elevated Steel Catwalk Deck (clean non-overlapping edge fascia!)
+  // Elevated Steel Catwalk Deck (butts cleanly against East cladding at X = 9.49 -> ZERO overlap!)
   const CATWALK_Y = 3.25;
-  addBox(2.26, 0.22, 11.7, 8.48, CATWALK_Y - 0.11, -1.75, darkSteelMat, { castShadow: false });
+  addBox(2.14, 0.22, 11.7, 8.42, CATWALK_Y - 0.11, -1.75, darkSteelMat, { castShadow: false });
   addBox(0.10, 0.24, 11.72, 7.30, CATWALK_Y - 0.10, -1.75, hazardMat);
   walkableSurfaces.push({
     minX: 7.20,
@@ -675,31 +686,32 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     const stepDepth = totalLen / steps;
     const stepRise = CATWALK_Y / steps;
     const dir = Math.sign(zTop - zBottom);
-    const stairX = 8.45;
-    const stairW = 2.18;
+    // Right stringer ends at X = 9.44 -> 5cm clean architectural clearance from East wall cladding (X = 9.49)!
+    const stairX = 8.32;
+    const stairW = 2.00;
 
     for (let i = 0; i < steps; i++) {
       const sy = (i + 0.5) * stepRise;
       const sz = zBottom + dir * (i + 0.5) * stepDepth;
-      // Steel step tread + dark riser
+      // Steel step tread + dark riser (strictly between left & right stringers: X = 7.32..9.32!)
       addBox(stairW, 0.12, stepDepth + 0.04, stairX, sy, sz, gunmetalSteelMat, { los: true });
       if (i % 3 === 0) {
-        addBox(stairW - 0.1, 0.02, 0.05, stairX, sy + 0.065, sz - dir * (stepDepth * 0.35), hazardMat, { los: false });
+        addBox(stairW - 0.12, 0.02, 0.05, stairX, sy + 0.066, sz - dir * (stepDepth * 0.35), hazardMat, { los: false });
       }
     }
-    // Sloped Steel Side Stringers + Sloped Safety Handrail along inner edge!
+    // Sloped Steel Side Stringers (left: 7.20..7.32, right: 9.32..9.44 -> ZERO overlap with treads or East wall!)
     const slopeAngle = Math.atan2(CATWALK_Y, totalLen) * dir;
     const hyp = Math.hypot(CATWALK_Y, totalLen);
     const midZ = (zBottom + zTop) * 0.5;
-    addBox(0.14, 0.28, hyp, stairX - stairW * 0.5, CATWALK_Y * 0.5 - 0.12, midZ, darkSteelMat, { rotX: -slopeAngle });
-    addBox(0.14, 0.28, hyp, stairX + stairW * 0.5, CATWALK_Y * 0.5 - 0.12, midZ, darkSteelMat, { rotX: -slopeAngle });
-    addBox(0.06, 0.06, hyp, stairX - stairW * 0.5, CATWALK_Y * 0.5 + 0.96, midZ, gunmetalSteelMat, { rotX: -slopeAngle });
+    addBox(0.12, 0.28, hyp, stairX - stairW * 0.5 - 0.06, CATWALK_Y * 0.5 - 0.12, midZ, darkSteelMat, { rotX: -slopeAngle });
+    addBox(0.12, 0.28, hyp, stairX + stairW * 0.5 + 0.06, CATWALK_Y * 0.5 - 0.12, midZ, darkSteelMat, { rotX: -slopeAngle });
+    addBox(0.06, 0.06, hyp, stairX - stairW * 0.5 - 0.06, CATWALK_Y * 0.5 + 0.96, midZ, gunmetalSteelMat, { rotX: -slopeAngle });
     // Handrail vertical posts on stairs
     for (let p = 0; p <= 3; p++) {
       const t = p / 3;
       const py = t * CATWALK_Y;
       const pz = THREE.MathUtils.lerp(zBottom, zTop, t);
-      addBox(0.06, 1.0, 0.06, stairX - stairW * 0.5, py + 0.48, pz, gunmetalSteelMat);
+      addBox(0.06, 1.0, 0.06, stairX - stairW * 0.5 - 0.06, py + 0.48, pz, gunmetalSteelMat);
     }
 
   // Smooth wide walkable ramp math for PlayerController (generous landing entry, zero snagging!)
@@ -768,9 +780,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     // Crisp stenciled pillar designation plate
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(0.95, 0.36),
-      new THREE.MeshStandardMaterial({ map: makeFacilitySignTexture(label, 'HARD COVER', '#d49a1a'), roughness: 0.45 })
+      new THREE.MeshStandardMaterial({
+        map: makeFacilitySignTexture(label, 'HARD COVER', '#d49a1a'),
+        roughness: 0.45,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
     );
-    sign.position.set(px, 2.25, pz + 0.69);
+    sign.position.set(px, 2.25, pz + 0.695);
     group.add(sign);
   };
 
@@ -1035,6 +1053,9 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       emissive: new THREE.Color(0x557766),
       emissiveIntensity: 0.45,
       roughness: 0.4,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     })
   );
   ammoSign.position.set(-11.35, 2.65, 3.15);
@@ -1059,9 +1080,9 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   // ===================== 6. RAISED GLASS "SECURITY OFFICE" CONTROL ROOM (North Wall!) =====================
   addBox(9.2, 0.35, 3.0, 0, 2.85, -12.6, darkSteelMat, { collide: false });
   addBox(9.2, 0.32, 3.0, 0, 5.60, -12.6, darkSteelMat, { collide: false });
-  addBox(8.6, 2.55, 0.25, 0, 4.22, -13.7, concreteWallMat);
-  addBox(0.32, 2.55, 2.8, -4.44, 4.22, -12.6, darkSteelMat);
-  addBox(0.32, 2.55, 2.8, 4.44, 4.22, -12.6, darkSteelMat);
+  addBox(8.56, 2.41, 0.25, 0, 4.23, -13.7, concreteWallMat);
+  addBox(0.32, 2.41, 2.8, -4.44, 4.23, -12.6, darkSteelMat);
+  addBox(0.32, 2.41, 2.8, 4.44, 4.23, -12.6, darkSteelMat);
   addBox(8.4, 0.85, 0.72, 0, 3.45, -12.1, darkSteelMat); // Interior operator desk
 
   // Operator Chair Silhouettes inside Control Room (finished Black Ops 4 environmental storytelling!)
@@ -1099,9 +1120,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     new THREE.MeshStandardMaterial({
       map: makeFacilitySignTexture('SECURITY OFFICE', 'SPECIALIST HQ // TRAINING BAY 04', '#c83434'),
       roughness: 0.42,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     })
   );
-  officeBanner.position.set(0, 5.60, -11.08);
+  officeBanner.position.set(0, 5.60, -11.04);
   group.add(officeBanner);
 
   const officeLight = new THREE.PointLight(0xdce8f4, 7.5, 11, 1.5);
@@ -1129,8 +1153,8 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   ndStripR.position.set(0, -1.05, 0);
   northDoorR.add(ndStripR);
 
-  // Heavy bolted steel lintel frame around North Blast Doors
-  addBox(4.5, 0.24, 0.42, 0, 2.82, -13.85, darkSteelMat);
+  // Heavy bolted steel lintel frame strictly below Control Room floor slab (Y < 2.675 -> ZERO overlap!)
+  addBox(4.5, 0.14, 0.36, 0, 2.60, -13.86, darkSteelMat);
   const northDoorCollider = new THREE.Box3(
     new THREE.Vector3(-2.15, 0, -14.35),
     new THREE.Vector3(2.15, 2.85, -13.65)
@@ -1144,9 +1168,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   vaultFloor.receiveShadow = true;
   group.add(vaultFloor);
 
-  addBox(9.0, 0.35, 8.0, 0, 4.4, -17.8, darkSteelMat); // Vault roof
-  addBox(0.7, 4.6, 8.0, -4.3, 2.3, -17.8, woodSlatMat, { collide: true });
-  addBox(0.7, 4.6, 8.0,  4.3, 2.3, -17.8, woodSlatMat, { collide: true });
+  // Vault roof & walls strictly behind North Wall (Z = -21.6 .. -14.40 -> ZERO coplanar protrusion at Z = -13.80!)
+  addBox(9.0, 0.35, 7.2, 0, 4.4, -18.0, darkSteelMat); // Vault roof
+  addBox(0.7, 4.6, 7.2, -4.3, 2.3, -18.0, woodSlatMat, { collide: true });
+  addBox(0.7, 4.6, 7.2,  4.3, 2.3, -18.0, woodSlatMat, { collide: true });
   addBox(9.0, 4.6, 0.7,  0.0, 2.3, -21.6, concreteWallMat, { collide: true });
 
   // Glowing Emerald Extraction Banner + Golden Trophy Pedestal inside Vault!
@@ -1192,13 +1217,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   const extractionPos = new THREE.Vector3(0, 1.2, -18.2);
 
   // ===================== 7. STRUCTURAL STEEL TRUSSES, OVERHEAD HVAC DUCTWORK & WALL GRAPHICS =====================
-  // Wall steel pilasters anchored cleanly to West & East walls (keep East stair & catwalk corridor 100% unobstructed!)
+  // Wall steel pilasters anchored cleanly to West & East walls (skip East stair bays bz=5 & bz=-10!)
   for (const bz of [-10.0, -5.0, 0.0, 5.0]) {
     addBox(19.6, 0.44, 0.36, 0.4, H - 0.22, bz, darkSteelMat);
     if (bz <= 0.5) {
       addBox(0.45, H, 0.48, -8.75, H / 2, bz, darkSteelMat, { collide: true });
     }
-    addBox(0.22, H, 0.36, 9.62, H / 2, bz, darkSteelMat, { collide: false });
+    if (bz === -5.0 || bz === 0.0) {
+      addBox(0.08, H, 0.36, 9.44, H / 2, bz, darkSteelMat, { collide: false });
+    }
   }
 
   // Overhead rectangular galvanized steel HVAC Ventilation Duct running down the West ceiling line!
@@ -1219,18 +1246,25 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
 
     const face = new THREE.Mesh(
       new THREE.PlaneGeometry(3.64, 1.24),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.46, metalness: 0.12 })
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.46,
+        metalness: 0.12,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
     );
-    const offset = new THREE.Vector3(0, 0, 0.06).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    const offset = new THREE.Vector3(0, 0, 0.072).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     face.position.set(x + offset.x, y, z + offset.z);
     face.rotation.y = rotY;
     group.add(face);
   };
 
-  addWallSign(-8.66, 4.15, -3.2, Math.PI / 2, 'BAY 04', 'LIVE FIRE // COMBAT IMMERSION', '#d49a1a');
-  addWallSign(-8.66, 4.15, -8.2, Math.PI / 2, 'BAY 04', 'USE COVER // CROUCH [CTRL]', '#d49a1a');
-  addWallSign(9.46, 5.15, -1.8, -Math.PI / 2, 'SECTOR 04', 'AUTHORIZED PERSONNEL ONLY', '#c83434');
-  addWallSign(9.46, 5.15, -7.2, -Math.PI / 2, 'SECTOR 04', 'TACTICAL DRONE RANGE', '#c83434');
+  addWallSign(-8.63, 4.15, -3.2, Math.PI / 2, 'BAY 04', 'LIVE FIRE // COMBAT IMMERSION', '#d49a1a');
+  addWallSign(-8.63, 4.15, -8.2, Math.PI / 2, 'BAY 04', 'USE COVER // CROUCH [CTRL]', '#d49a1a');
+  addWallSign(9.43, 5.15, -2.3, -Math.PI / 2, 'SECTOR 04', 'AUTHORIZED PERSONNEL ONLY', '#c83434');
+  addWallSign(9.43, 5.15, -7.2, -Math.PI / 2, 'SECTOR 04', 'TACTICAL DRONE RANGE', '#c83434');
 
   // Wall-mounted Security Cameras & Power Boxes snapped cleanly flush onto pilasters/walls!
   const mountWallProp = (key: PhotoscannedPropKey, x: number, y: number, z: number, rotY: number, scale: number) => {

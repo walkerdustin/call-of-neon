@@ -109,61 +109,29 @@ async function main() {
     }
     await sleep(350);
 
-    // 1. Clean Start Screen (verify "CLEAN TRAILER CAPTURE MODE" button is gone & CTRL crouch shown!)
-    await snap('v8_01_clean_start_screen.png');
+    // Targeted Z-fighting audit: East Staircase Right Side, East Crimson Wall & North Back Wall!
+    await evalJs(`window.__CALL_OF_NEON__.startCombat()`);
+    await sleep(300);
 
-    const waitForCutsceneTime = async (targetSec) => {
-      for (let i = 0; i < 200; i++) {
-        const t = await evalJs(`window.__CALL_OF_NEON__.getCutsceneTime()`);
-        if (t >= targetSec || t < 0) return t;
-        await sleep(25);
-      }
-      return -1;
-    };
+    // 1. Close-up of South-East Staircase right side + East wall cladding
+    await evalJs(`window.__CALL_OF_NEON__.teleport(6.6, 8.8, -0.32, 0.14, 0.0)`);
+    await sleep(120);
+    await snap('v8b_01_staircase_right_side.png');
 
-    // 2. Verify continuous zero-pause motion across the ENTIRE 5s intro!
-    await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
-    const samples = [];
-    for (const mark of [0.75, 1.50, 1.92, 2.22, 2.48, 2.74, 3.35]) {
-      const t = await waitForCutsceneTime(mark);
-      const pose = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCameraPose())`);
-      samples.push(`t=${Number(t).toFixed(2)}s pose=${pose}`);
-      if (mark === 2.22) await snap('v8_02_intro_countdown_peek.png');
-      if (mark === 2.48) await snap('v8_03_intro_blast_flinch.png');
-    }
-    console.log('INTRO MOTION SAMPLES:\n' + samples.join('\n'));
+    // 2. North-East Staircase right side + East crimson wall & white/red stripes
+    await evalJs(`window.__CALL_OF_NEON__.teleport(5.6, -5.5, -0.68, 0.22, 0.0)`);
+    await sleep(120);
+    await snap('v8b_02_north_stair_and_crimson_stripes.png');
 
-    // Wait for live combat handoff
-    for (let i = 0; i < 120; i++) {
-      const t = await evalJs(`window.__CALL_OF_NEON__.getCutsceneTime()`);
-      if (t < 0) break;
-      await sleep(50);
-    }
-    await sleep(200);
+    // 3. North Back Wall (Security Office red-striped banner + Blast Doors)
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -4.2, 0.0, 0.16, 0.0)`);
+    await sleep(120);
+    await snap('v8b_03_north_back_wall.png');
 
-    // 3. LIVE CTRL + W & CTRL + S CROUCH-WALK & SHORTCUT-SUPPRESSION VERIFICATION!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(0.4, 6.2, 0.0, 0.02, 0.0)`);
-    const beforeCtrl = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    const preventCheck = await evalJs(`(() => {
-      const eCtrl = new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', ctrlKey: true, cancelable: true });
-      const eW = new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', ctrlKey: true, cancelable: true });
-      const eS = new KeyboardEvent('keydown', { code: 'KeyS', key: 's', ctrlKey: true, cancelable: true });
-      window.dispatchEvent(eCtrl);
-      window.dispatchEvent(eW);
-      const sBlocked = !window.dispatchEvent(eS);
-      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyS', key: 's', ctrlKey: true }));
-      return JSON.stringify({ ctrlPrevented: eCtrl.defaultPrevented, ctrlWPrevented: eW.defaultPrevented, ctrlSPrevented: eS.defaultPrevented || sBlocked });
-    })()`);
-    await sleep(450);
-    const afterCtrlW = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    await snap('v8_04_ctrl_crouch_walk.png');
-    await evalJs(`
-      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', ctrlKey: true }));
-      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ControlLeft', key: 'Control', ctrlKey: false }));
-    `);
-    console.log('CTRL SHORTCUT PREVENTION:', preventCheck);
-    console.log('BEFORE Ctrl+W:', beforeCtrl);
-    console.log('AFTER  Ctrl+W (Y ~ 0.92 & moved forward Z < 6.2!):', afterCtrlW);
+    // 4. South Back Wall (looking back toward Breach Vestibule & SE crimson accent wall)
+    await evalJs(`window.__CALL_OF_NEON__.teleport(1.5, 5.5, Math.PI - 0.35, 0.05, 0.0)`);
+    await sleep(120);
+    await snap('v8b_04_south_back_wall.png');
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
     console.log('PERF:', perf);
