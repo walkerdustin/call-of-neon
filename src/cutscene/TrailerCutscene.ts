@@ -122,15 +122,15 @@ export class TrailerCutscene {
     this.elapsed += dt;
     const t = this.elapsed;
 
-    // ==================== PHASE 1: PLANTING 3D C4 ON EXTERIOR BREACH DOOR (0.00s - 1.25s) ====================
+    // ==================== PHASE 1: PLANTING 3D C4 ON EXTERIOR BREACH DOOR (0.00s - 2.38s) ====================
     if (t < 2.38) {
-      const slapK = THREE.MathUtils.clamp((t - 0.18) / 0.52, 0, 1);
+      const slapK = THREE.MathUtils.clamp((t - 0.14) / 0.48, 0, 1);
       // Accelerating C4 armed LED blink frequency before detonation!
-      const blinkFreq = t < 1.35 ? 4.5 : t < 1.95 ? 10.0 : 22.0;
-      const ledOn = t >= 0.65 && (Math.sin(t * blinkFreq * Math.PI) > 0 || t > 2.18);
-      this.level.setC4ChargeState(t >= 0.15, slapK, ledOn);
+      const blinkFreq = t < 1.25 ? 5.0 : t < 1.85 ? 11.0 : 24.0;
+      const ledOn = t >= 0.58 && (Math.sin(t * blinkFreq * Math.PI) > 0 || t > 2.18);
+      this.level.setC4ChargeState(t >= 0.12, slapK, ledOn);
 
-      if (t >= 0.68) {
+      if (t >= 0.62) {
         this.once('c4Slap', () => {
           this.audio.play('mag_in', 0.92, 0.82, true); // Heavy tactical C4 slap onto steel door!
           this.audio.play('c4_beep', 0.85, 1.0, true);
@@ -138,10 +138,10 @@ export class TrailerCutscene {
           this.captionEl.classList.add('visible');
         });
       }
-      if (t >= 1.25) this.once('beep2', () => this.audio.play('c4_beep', 0.88, 1.04, true));
-      if (t >= 1.65) this.once('beep3', () => this.audio.play('c4_beep', 0.92, 1.12, true));
-      if (t >= 1.95) this.once('beep4', () => this.audio.play('c4_beep', 0.95, 1.22, true));
-      if (t >= 2.18) this.once('beep5', () => this.audio.play('c4_beep', 0.98, 1.34, true));
+      if (t >= 1.15) this.once('beep2', () => this.audio.play('c4_beep', 0.88, 1.05, true));
+      if (t >= 1.55) this.once('beep3', () => this.audio.play('c4_beep', 0.92, 1.14, true));
+      if (t >= 1.88) this.once('beep4', () => this.audio.play('c4_beep', 0.95, 1.24, true));
+      if (t >= 2.14) this.once('beep5', () => this.audio.play('c4_beep', 0.98, 1.36, true));
     }
 
     // ==================== PHASE 2: CINEMATIC VOLUMETRIC C4 DETONATION! (2.38s+) ====================
@@ -166,49 +166,78 @@ export class TrailerCutscene {
       this.level.updateBreachDoorBlast(tBlast);
     }
 
-    // ==================== CINEMATIC SINGLE-TAKE CAMERA CHOREOGRAPHY ====================
+    // ==================== CONTINUOUS ZERO-PAUSE CINEMATIC CAMERA CHOREOGRAPHY ====================
+    // Subtle organic handheld operator breathing across all 5 seconds so no frame ever feels static!
+    const breathX = Math.sin(t * 2.6) * 0.016;
+    const breathY = Math.cos(t * 2.1) * 0.012;
+    const breathYaw = Math.sin(t * 1.9) * 0.014;
+    const breathPitch = Math.sin(t * 2.3) * 0.009;
+
     const camPos = new THREE.Vector3();
     let yaw = 0;
     let pitch = 0;
     let roll = 0;
 
-    if (t < 1.15) {
-      // 0.00 - 1.15s: Leaning right up to closed Breach Door slapping C4 onto center lock!
-      const leanK = THREE.MathUtils.smoothstep(t, 0.1, 0.72);
+    if (t < 0.92) {
+      // 0.00 - 0.92s: Continuous approach & lean right up to Breach Door slamming C4 onto seam!
+      const leanK = THREE.MathUtils.smoothstep(t, 0.0, 0.92);
+      const slapThud = t >= 0.60 && t < 0.86 ? Math.sin(((t - 0.60) / 0.26) * Math.PI) : 0;
       camPos.set(
-        THREE.MathUtils.lerp(-0.18, -0.10, leanK),
-        THREE.MathUtils.lerp(1.56, 1.44, leanK),
-        THREE.MathUtils.lerp(15.25, 14.55, leanK)
+        THREE.MathUtils.lerp(-0.22, -0.06, leanK),
+        THREE.MathUtils.lerp(1.58, 1.44, leanK) - slapThud * 0.025,
+        THREE.MathUtils.lerp(15.38, 14.52, leanK) - slapThud * 0.03
       );
-      yaw = THREE.MathUtils.lerp(0.05, 0.0, leanK);
-      pitch = THREE.MathUtils.lerp(-0.04, -0.09, leanK);
-      roll = THREE.MathUtils.lerp(0, -0.04, leanK);
-    } else if (t < 2.95) {
-      // 1.15 - 2.95s: Step back & duck behind the Left Concrete Side-Cover Buttress looking around corner at C4!
-      const coverK = THREE.MathUtils.smoothstep(t, 1.15, 1.85);
+      yaw = THREE.MathUtils.lerp(0.06, -0.02, leanK);
+      pitch = THREE.MathUtils.lerp(-0.03, -0.09, leanK) - slapThud * 0.025;
+      roll = THREE.MathUtils.lerp(0.0, -0.045, leanK) - slapThud * 0.02;
+    } else if (t < 1.85) {
+      // 0.92 - 1.85s: Smooth continuous tactical retreat & duck behind Left Concrete Buttress!
+      const coverK = THREE.MathUtils.smoothstep(t, 0.92, 1.85);
+      const backStepBob = Math.abs(Math.sin((t - 0.92) * 8.5)) * 0.022 * Math.sin(coverK * Math.PI);
       camPos.set(
-        THREE.MathUtils.lerp(-0.10, -2.05, coverK),
-        THREE.MathUtils.lerp(1.44, 1.42, coverK),
-        THREE.MathUtils.lerp(14.55, 15.65, coverK)
+        THREE.MathUtils.lerp(-0.06, -2.04, coverK),
+        THREE.MathUtils.lerp(1.44, 1.38, coverK) + backStepBob,
+        THREE.MathUtils.lerp(14.52, 15.62, coverK)
       );
-      // Angle cleanly back toward the C4 charge on the steel door at (0, 1.36, 13.6)!
-      yaw = THREE.MathUtils.lerp(0.0, -0.76, coverK);
+      yaw = THREE.MathUtils.lerp(-0.02, -0.76, coverK);
       pitch = THREE.MathUtils.lerp(-0.09, -0.03, coverK);
-      roll = THREE.MathUtils.lerp(-0.04, 0.07, coverK);
+      roll = THREE.MathUtils.lerp(-0.045, 0.065, coverK);
+    } else if (t < 2.38) {
+      // 1.85 - 2.38s: Active anticipation peek around concrete buttress tracking rapid C4 countdown (ZERO freeze!)
+      const peekK = THREE.MathUtils.smoothstep(t, 1.85, 2.38);
+      camPos.set(
+        THREE.MathUtils.lerp(-2.04, -1.84, peekK),
+        THREE.MathUtils.lerp(1.38, 1.44, peekK),
+        THREE.MathUtils.lerp(15.62, 15.46, peekK)
+      );
+      yaw = THREE.MathUtils.lerp(-0.76, -0.68, peekK);
+      pitch = THREE.MathUtils.lerp(-0.03, -0.015, peekK);
+      roll = THREE.MathUtils.lerp(0.065, -0.025, peekK);
+    } else if (t < 2.86) {
+      // 2.38 - 2.86s: Instinctive concussive flinch & brace as massive C4 fireball erupts past the corner!
+      const flinchK = THREE.MathUtils.smoothstep(t, 2.38, 2.66);
+      const recoverK = THREE.MathUtils.smoothstep(t, 2.66, 2.86);
+      camPos.set(
+        THREE.MathUtils.lerp(-1.84, -2.14, flinchK) + recoverK * 0.18,
+        THREE.MathUtils.lerp(1.44, 1.32, flinchK) + recoverK * 0.10,
+        THREE.MathUtils.lerp(15.46, 15.74, flinchK) - recoverK * 0.22
+      );
+      yaw = THREE.MathUtils.lerp(-0.68, -0.78, flinchK) + recoverK * 0.14;
+      pitch = THREE.MathUtils.lerp(-0.015, -0.05, flinchK) + recoverK * 0.04;
+      roll = THREE.MathUtils.lerp(-0.025, 0.095, flinchK) - recoverK * 0.06;
     } else {
-      // 2.95 - 5.00s: DYNAMIC BREACH RUSH THROUGH THE SMOKING DOORWAY INTO SECTOR 04!
-      const rushK = THREE.MathUtils.smoothstep(t, 2.95, 4.92);
-      // Smooth curved entry path: from left cover (-2.05, 15.65) -> doorway center (0.0, 13.5) -> combat entry (0.0, 10.6)!
+      // 2.86 - 5.00s: DYNAMIC BREACH RUSH THROUGH THE SMOKING DOORWAY INTO SECTOR 04!
+      const rushK = THREE.MathUtils.smoothstep(t, 2.86, 4.94);
       if (rushK < 0.42) {
         const k1 = rushK / 0.42;
         const e1 = 1 - Math.pow(1 - k1, 2);
         camPos.set(
-          THREE.MathUtils.lerp(-2.05, 0.0, e1),
+          THREE.MathUtils.lerp(-1.96, 0.0, e1),
           THREE.MathUtils.lerp(1.42, 1.60, e1),
-          THREE.MathUtils.lerp(15.65, 13.6, e1)
+          THREE.MathUtils.lerp(15.52, 13.6, e1)
         );
-        yaw = THREE.MathUtils.lerp(-0.76, 0.06, e1);
-        pitch = THREE.MathUtils.lerp(-0.03, 0.01, e1);
+        yaw = THREE.MathUtils.lerp(-0.64, 0.06, e1);
+        pitch = THREE.MathUtils.lerp(-0.01, 0.01, e1);
       } else {
         const k2 = (rushK - 0.42) / 0.58;
         const e2 = THREE.MathUtils.smoothstep(k2, 0, 1);
@@ -222,12 +251,12 @@ export class TrailerCutscene {
         pitch = THREE.MathUtils.lerp(0.01, 0.02, e2);
       }
       // Realistic tactical sprint footsteps bob as you rush through the doorway!
-      const stepBob = Math.abs(Math.sin((t - 2.95) * 11.5)) * 0.048 * (1 - rushK * 0.5);
+      const stepBob = Math.abs(Math.sin((t - 2.86) * 11.5)) * 0.048 * (1 - rushK * 0.5);
       camPos.y += stepBob;
-      roll = Math.cos((t - 2.95) * 11.5) * 0.018 * (1 - rushK * 0.6);
-      if (t >= 3.25) this.once('step1', () => this.audio.playFootstep(true));
-      if (t >= 3.65) this.once('step2', () => this.audio.playFootstep(true));
-      if (t >= 4.05) this.once('step3', () => this.audio.playFootstep(true));
+      roll = Math.cos((t - 2.86) * 11.5) * 0.018 * (1 - rushK * 0.6);
+      if (t >= 3.18) this.once('step1', () => this.audio.playFootstep(true));
+      if (t >= 3.58) this.once('step2', () => this.audio.playFootstep(true));
+      if (t >= 3.98) this.once('step3', () => this.audio.playFootstep(true));
     }
 
     // Concussive C4 blast shockwave shake & exposure flash right at t = 2.38s!
@@ -237,28 +266,36 @@ export class TrailerCutscene {
     const shakeX = Math.sin(t * 98) * 0.032 * blastShake;
     const shakeY = Math.cos(t * 114) * 0.028 * blastShake;
 
-    camera.position.set(camPos.x + shakeX * 0.4, camPos.y + shakeY * 0.4, camPos.z);
-    camera.quaternion.setFromEuler(new THREE.Euler(pitch + shakeY, yaw + shakeX, roll + Math.sin(t * 48) * 0.05 * blastShake, 'YXZ'));
+    camera.position.set(camPos.x + breathX + shakeX * 0.4, camPos.y + breathY + shakeY * 0.4, camPos.z);
+    camera.quaternion.setFromEuler(
+      new THREE.Euler(
+        pitch + breathPitch + shakeY,
+        yaw + breathYaw + shakeX,
+        roll + Math.sin(t * 48) * 0.05 * blastShake,
+        'YXZ'
+      )
+    );
 
-    const rushFovBoost = THREE.MathUtils.smoothstep(t, 2.95, 3.8) * (1 - THREE.MathUtils.smoothstep(t, 4.3, 5.0)) * 6.0;
-    camera.fov = THREE.MathUtils.lerp(72, 76, THREE.MathUtils.smoothstep(t, 2.8, 5.0)) + rushFovBoost;
+    const countdownZoom = THREE.MathUtils.smoothstep(t, 1.85, 2.36) * (1 - THREE.MathUtils.smoothstep(t, 2.38, 2.85)) * -2.6;
+    const rushFovBoost = THREE.MathUtils.smoothstep(t, 2.86, 3.75) * (1 - THREE.MathUtils.smoothstep(t, 4.3, 5.0)) * 6.0;
+    camera.fov = THREE.MathUtils.lerp(72, 76, THREE.MathUtils.smoothstep(t, 2.8, 5.0)) + countdownZoom + rushFovBoost;
     camera.updateProjectionMatrix();
 
     this.postfx.setChromaticPulse(blastShake * 1.4);
     this.postfx.setVignetteDarkness(0.56 + blastShake * 0.24 - THREE.MathUtils.smoothstep(t, 4.3, 5.0) * 0.06);
 
-    // ==================== HERO M4A1 SKELETAL DRAW WHILE IN SIDE COVER (1.45s+) ====================
+    // ==================== HERO M4A1 SKELETAL DRAW WHILE MOVING INTO COVER (1.25s+) ====================
     const hip = this.weapon.getHipPose();
     const lowPos = hip.pos.clone().add(new THREE.Vector3(0.02, -0.42, 0.06));
     const lowRot = new THREE.Euler(-0.42, 0.18, 0.10);
 
-    if (t >= 1.45) {
+    if (t >= 1.25) {
       this.once('skelDraw', () => {
         this.weapon.playDrawAnimation(1.0);
         this.audio.play('bolt_rack', 0.94, 0.98, true);
       });
     }
-    if (t >= 3.35) {
+    if (t >= 3.28) {
       this.once('visorOn', () => {
         this.visorEl.classList.add('active');
         this.audio.play('cutscene_visor', 0.72, 1.0, true);
@@ -268,19 +305,19 @@ export class TrailerCutscene {
     if (t >= 4.50) this.once('barsOpen', () => document.body.classList.remove('cinematic-bars'));
     if (t >= 4.65) this.once('captionOff', () => this.captionEl.classList.remove('visible'));
 
-    const raiseK = THREE.MathUtils.smoothstep(t, 1.42, 2.15);
-    const rushBobX = t >= 2.95 ? Math.cos((t - 2.95) * 11.5) * 0.018 * (1 - THREE.MathUtils.smoothstep(t, 4.5, 5.0)) : 0;
-    const rushBobY = t >= 2.95 ? Math.abs(Math.sin((t - 2.95) * 11.5)) * -0.016 * (1 - THREE.MathUtils.smoothstep(t, 4.5, 5.0)) : 0;
+    const raiseK = THREE.MathUtils.smoothstep(t, 1.20, 2.05);
+    const rushBobX = t >= 2.86 ? Math.cos((t - 2.86) * 11.5) * 0.018 * (1 - THREE.MathUtils.smoothstep(t, 4.5, 5.0)) : Math.sin(t * 2.4) * 0.006;
+    const rushBobY = t >= 2.86 ? Math.abs(Math.sin((t - 2.86) * 11.5)) * -0.016 * (1 - THREE.MathUtils.smoothstep(t, 4.5, 5.0)) : Math.cos(t * 2.0) * 0.005;
     this.weapon.cutscenePosePos.lerpVectors(lowPos, hip.pos, raiseK);
     this.weapon.cutscenePosePos.x += rushBobX;
     this.weapon.cutscenePosePos.y += rushBobY;
     this.weapon.cutscenePosePos.z += blastShake * 0.032;
     this.weapon.cutscenePoseRot.set(
-      THREE.MathUtils.lerp(lowRot.x, hip.rot.x, raiseK) + blastShake * 0.08,
+      THREE.MathUtils.lerp(lowRot.x, hip.rot.x, raiseK) + blastShake * 0.08 + Math.sin(t * 2.2) * 0.008,
       THREE.MathUtils.lerp(lowRot.y, hip.rot.y, raiseK),
       THREE.MathUtils.lerp(lowRot.z, hip.rot.z, raiseK)
     );
-    this.weapon.opticPower = THREE.MathUtils.smoothstep(t, 1.95, 2.25);
+    this.weapon.opticPower = THREE.MathUtils.smoothstep(t, 1.85, 2.15);
 
     // Interior drones lock crimson targeting lasers onto the breached doorway as you rush in!
     for (let i = 0; i < this.swarmDrones.length; i++) {

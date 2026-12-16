@@ -399,7 +399,7 @@ export class HudController {
     this.healthFill.style.width = `${hpPct}%`;
     this.healthLag.style.width = `${hpPct}%`;
 
-    this.stanceBadge.textContent = playerState.crouching ? 'CROUCHED' : 'STAND • [C] CROUCH';
+    this.stanceBadge.textContent = playerState.crouching ? 'CROUCHED' : 'STAND • [CTRL] CROUCH';
     this.stanceBadge.classList.toggle('crouched', playerState.crouching);
 
     this.waveVal.textContent = String(playerState.wave);

@@ -168,14 +168,6 @@ body.cinematic-bars .letterbox {
 #hud.hud-hidden {
   opacity: 0;
 }
-body.trailer-clean #hud-bottom-left,
-body.trailer-clean #hud-bottom-center,
-body.trailer-clean #hud-bottom-right,
-body.trailer-clean #hud-top,
-body.trailer-clean #bo4-minimap-wrap,
-body.trailer-clean #perf-readout {
-  opacity: 0 !important;
-}
 
 /* Top-Left Circular Radar Minimap */
 #bo4-minimap-wrap {

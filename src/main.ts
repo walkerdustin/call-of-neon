@@ -20,7 +20,6 @@ async function bootstrap() {
   const startActions = document.getElementById('start-actions')!;
   const btnDeploy = document.getElementById('btn-deploy') as HTMLButtonElement;
   const btnSkipIntro = document.getElementById('btn-skip-intro') as HTMLButtonElement;
-  const btnTrailerMode = document.getElementById('btn-trailer-mode') as HTMLButtonElement;
 
   // 1. WebGL2 Renderer tuned for locked 120+ FPS on GTX 1070 Desktop Chrome!
   const renderer = new THREE.WebGLRenderer({
@@ -112,7 +111,6 @@ async function bootstrap() {
   let pointerLocked = false;
   let mouseFire = false;
   let mouseAim = false;
-  let cleanTrailerMode = false;
 
   let playerHp = 150;
   const maxHp = 150;
@@ -180,7 +178,7 @@ async function bootstrap() {
     mouseAim = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     startTitleEl.innerHTML = `OPERATOR <span>KIA</span>`;
-    startSubEl.textContent = `OVERRUN BY TALON SWARM • USE COVER [C], CATWALK STAIRS & STIM [X] • SCORE ${score}`;
+    startSubEl.textContent = `OVERRUN BY TALON SWARM • USE COVER [CTRL], CATWALK STAIRS & STIM [X] • SCORE ${score}`;
     btnDeploy.textContent = 'REDEPLOY — PLAY 5S C4 BREACH INTRO';
     btnSkipIntro.textContent = 'REDEPLOY DIRECTLY TO COMBAT';
     startScreen.classList.remove('hidden');
@@ -205,12 +203,56 @@ async function bootstrap() {
   loadingBlock.classList.add('hidden');
   startActions.classList.remove('hidden');
 
+  const lockBrowserGameKeys = () => {
+    // Chrome Keyboard Lock API (active in Fullscreen) routes Ctrl+W / Ctrl+S / Ctrl+A / Ctrl+D / Ctrl+R straight to the game!
+    const navKb = (navigator as Navigator & {
+      keyboard?: { lock?: (codes?: string[]) => Promise<void>; unlock?: () => void };
+    }).keyboard;
+    if (navKb?.lock) {
+      navKb
+        .lock([
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'KeyR',
+          'KeyT',
+          'KeyF',
+          'KeyG',
+          'ControlLeft',
+          'ControlRight',
+        ])
+        .catch(() => {});
+    }
+  };
+
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) {
+      lockBrowserGameKeys();
+    } else {
+      const navKb = (navigator as Navigator & { keyboard?: { unlock?: () => void } }).keyboard;
+      navKb?.unlock?.();
+    }
+  });
+
   const requestLock = () => {
     try {
       const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
       if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {
       // ignore if user gesture declined
+    }
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        const fs = document.documentElement.requestFullscreen();
+        if (fs && typeof fs.then === 'function') {
+          fs.then(() => lockBrowserGameKeys()).catch(() => {});
+        }
+      } else {
+        lockBrowserGameKeys();
+      }
+    } catch {
+      // ignore if fullscreen declined (e.g. headless browser)
     }
   };
 
@@ -249,11 +291,6 @@ async function bootstrap() {
 
   btnDeploy.addEventListener('click', () => startSession(true));
   btnSkipIntro.addEventListener('click', () => startSession(false));
-  btnTrailerMode.addEventListener('click', () => {
-    cleanTrailerMode = !cleanTrailerMode;
-    document.body.classList.toggle('trailer-clean', cleanTrailerMode);
-    btnTrailerMode.textContent = `CLEAN TRAILER CAPTURE MODE: ${cleanTrailerMode ? 'ON' : 'OFF'}`;
-  });
 
   let stimCooldown = 0;
 
@@ -261,6 +298,11 @@ async function bootstrap() {
     startWithCutscene: () => startSession(true),
     startCombat: () => startSession(false),
     getCutsceneTime: () => (cutscene.active ? cutscene.getElapsed() : -1),
+    getCameraPose: () => ({
+      pos: worldCamera.position.toArray(),
+      rot: [worldCamera.rotation.x, worldCamera.rotation.y, worldCamera.rotation.z],
+      fov: worldCamera.fov,
+    }),
     setAds: (on: boolean) => {
       mouseAim = on;
     },
@@ -315,10 +357,6 @@ async function bootstrap() {
       dronesAlive: drones.drones.length,
       missionStage,
     }),
-    setCleanTrailerMode: (on: boolean) => {
-      cleanTrailerMode = on;
-      document.body.classList.toggle('trailer-clean', on);
-    },
   };
 
   document.addEventListener('pointerlockchange', () => {
@@ -434,10 +472,6 @@ async function bootstrap() {
       startScreen.classList.add('hidden');
       requestLock();
       cutscene.start();
-    }
-    if (e.code === 'KeyH') {
-      cleanTrailerMode = !cleanTrailerMode;
-      document.body.classList.toggle('trailer-clean', cleanTrailerMode);
     }
   });
 

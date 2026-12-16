@@ -1228,7 +1228,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   };
 
   addWallSign(-8.66, 4.15, -3.2, Math.PI / 2, 'BAY 04', 'LIVE FIRE // COMBAT IMMERSION', '#d49a1a');
-  addWallSign(-8.66, 4.15, -8.2, Math.PI / 2, 'BAY 04', 'USE COVER // CROUCH [C]', '#d49a1a');
+  addWallSign(-8.66, 4.15, -8.2, Math.PI / 2, 'BAY 04', 'USE COVER // CROUCH [CTRL]', '#d49a1a');
   addWallSign(9.46, 5.15, -1.8, -Math.PI / 2, 'SECTOR 04', 'AUTHORIZED PERSONNEL ONLY', '#c83434');
   addWallSign(9.46, 5.15, -7.2, -Math.PI / 2, 'SECTOR 04', 'TACTICAL DRONE RANGE', '#c83434');
 

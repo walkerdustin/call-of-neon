@@ -109,30 +109,29 @@ async function main() {
     }
     await sleep(350);
 
+    // 1. Clean Start Screen (verify "CLEAN TRAILER CAPTURE MODE" button is gone & CTRL crouch shown!)
+    await snap('v8_01_clean_start_screen.png');
+
     const waitForCutsceneTime = async (targetSec) => {
       for (let i = 0; i < 200; i++) {
         const t = await evalJs(`window.__CALL_OF_NEON__.getCutsceneTime()`);
         if (t >= targetSec || t < 0) return t;
-        await sleep(30);
+        await sleep(25);
       }
       return -1;
     };
 
-    // 1. Gritty M112 C4 Charge Close-Up on Exterior Breach Door!
+    // 2. Verify continuous zero-pause motion across the ENTIRE 5s intro!
     await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
-    const t1 = await waitForCutsceneTime(0.76);
-    console.log('SNAP 1 cutscene t =', t1);
-    await snap('v7_01_gritty_c4_plant.png');
-
-    // 2. Volumetric Door-Breach Fireball, Shockwave & Flying Steel Doors (EXACT detonation peak t ~ 2.48s)!
-    const t2 = await waitForCutsceneTime(2.47);
-    console.log('SNAP 2 cutscene t =', t2);
-    await snap('v7_02_volumetric_breach_fireball.png');
-
-    // 3. Rushing Straight Through Swirling Breach Smoke & Embers (t ~ 3.35s)!
-    const t3 = await waitForCutsceneTime(3.35);
-    console.log('SNAP 3 cutscene t =', t3);
-    await snap('v7_03_smoke_rush_in.png');
+    const samples = [];
+    for (const mark of [0.75, 1.50, 1.92, 2.22, 2.48, 2.74, 3.35]) {
+      const t = await waitForCutsceneTime(mark);
+      const pose = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCameraPose())`);
+      samples.push(`t=${Number(t).toFixed(2)}s pose=${pose}`);
+      if (mark === 2.22) await snap('v8_02_intro_countdown_peek.png');
+      if (mark === 2.48) await snap('v8_03_intro_blast_flinch.png');
+    }
+    console.log('INTRO MOTION SAMPLES:\n' + samples.join('\n'));
 
     // Wait for live combat handoff
     for (let i = 0; i < 120; i++) {
@@ -140,23 +139,31 @@ async function main() {
       if (t < 0) break;
       await sleep(50);
     }
-    await sleep(250);
+    await sleep(200);
 
-    // 4. REAL BLOODY RED HURT SCREEN CHECK!
-    await evalJs(`window.__CALL_OF_NEON__.simulateDamage(80)`);
-    await sleep(120);
-    await snap('v7_04_bloody_damage_screen.png');
-
-    // 5. LIVE REAL KEYBOARD 'KeyC' CROUCH TEST BEHIND BARRIER!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(0.4, 5.45, 0.0, 0.02, 0.0)`);
-    const beforeCrouch = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', key: 'c' }))`);
-    await evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC', key: 'c' }))`);
-    await sleep(550);
-    const afterCrouch = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    console.log('BEFORE KeyC:', beforeCrouch);
-    console.log('AFTER  KeyC (must be Y ~ 0.92 & inCover: true!):', afterCrouch);
-    await snap('v7_05_crouch_keyc_verified.png');
+    // 3. LIVE CTRL + W & CTRL + S CROUCH-WALK & SHORTCUT-SUPPRESSION VERIFICATION!
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.4, 6.2, 0.0, 0.02, 0.0)`);
+    const beforeCtrl = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    const preventCheck = await evalJs(`(() => {
+      const eCtrl = new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', ctrlKey: true, cancelable: true });
+      const eW = new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', ctrlKey: true, cancelable: true });
+      const eS = new KeyboardEvent('keydown', { code: 'KeyS', key: 's', ctrlKey: true, cancelable: true });
+      window.dispatchEvent(eCtrl);
+      window.dispatchEvent(eW);
+      const sBlocked = !window.dispatchEvent(eS);
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyS', key: 's', ctrlKey: true }));
+      return JSON.stringify({ ctrlPrevented: eCtrl.defaultPrevented, ctrlWPrevented: eW.defaultPrevented, ctrlSPrevented: eS.defaultPrevented || sBlocked });
+    })()`);
+    await sleep(450);
+    const afterCtrlW = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    await snap('v8_04_ctrl_crouch_walk.png');
+    await evalJs(`
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', ctrlKey: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ControlLeft', key: 'Control', ctrlKey: false }));
+    `);
+    console.log('CTRL SHORTCUT PREVENTION:', preventCheck);
+    console.log('BEFORE Ctrl+W:', beforeCtrl);
+    console.log('AFTER  Ctrl+W (Y ~ 0.92 & moved forward Z < 6.2!):', afterCtrlW);
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
     console.log('PERF:', perf);

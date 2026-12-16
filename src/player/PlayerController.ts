@@ -54,16 +54,26 @@ export class PlayerController {
   constructor(audio: AudioManager) {
     this.audio = audio;
 
-    // Rock-solid Crouch: C (toggle), V (hold), or Left Alt (hold) — NEVER Ctrl (avoids Chrome Ctrl+W tab close!)
-    window.addEventListener('keydown', (e) => {
-      if ((e.code === 'KeyC' || e.key.toLowerCase() === 'c') && !e.repeat) {
-        this.crouchToggled = !this.crouchToggled;
-      }
-      if (e.code === 'Space' || e.code === 'Tab' || e.code === 'AltLeft') {
-        e.preventDefault();
-      }
-      this.keys.add(e.code);
-    });
+    // Hold Ctrl (ControlLeft / ControlRight) or Toggle C to crouch — with full capture-phase browser shortcut suppression!
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (
+          e.ctrlKey ||
+          e.code === 'ControlLeft' ||
+          e.code === 'ControlRight' ||
+          e.code === 'Space' ||
+          e.code === 'Tab'
+        ) {
+          e.preventDefault();
+        }
+        if ((e.code === 'KeyC' || e.key.toLowerCase() === 'c') && !e.repeat && !e.ctrlKey) {
+          this.crouchToggled = !this.crouchToggled;
+        }
+        this.keys.add(e.code);
+      },
+      { capture: true }
+    );
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => {
       this.keys.clear();
@@ -166,12 +176,12 @@ export class PlayerController {
     let forwardIn = 0;
     let rightIn = 0;
     let sprinting = false;
-    // C (toggle) or V / AltLeft (hold) — zero Ctrl+W browser conflict!
+    // Hold Left/Right Ctrl to crouch (plus C toggle backup) — protected by Fullscreen Keyboard Lock & preventDefault!
     let crouching =
       this.forcedCrouch ||
       this.crouchToggled ||
-      this.keys.has('KeyV') ||
-      this.keys.has('AltLeft');
+      this.keys.has('ControlLeft') ||
+      this.keys.has('ControlRight');
 
     if (!controlsLocked) {
       if (this.keys.has('KeyW')) forwardIn += 1;
