@@ -109,46 +109,54 @@ async function main() {
     }
     await sleep(350);
 
-    // 1-4. EXTERIOR C4 DOOR-BREACH 5-SECOND TRAILER HOOK SEQUENCE!
+    const waitForCutsceneTime = async (targetSec) => {
+      for (let i = 0; i < 200; i++) {
+        const t = await evalJs(`window.__CALL_OF_NEON__.getCutsceneTime()`);
+        if (t >= targetSec || t < 0) return t;
+        await sleep(30);
+      }
+      return -1;
+    };
+
+    // 1. Gritty M112 C4 Charge Close-Up on Exterior Breach Door!
     await evalJs(`window.__CALL_OF_NEON__.startWithCutscene()`);
-    await sleep(820); // ~0.82s: C4 slapped solidly onto closed steel breach door!
-    await snap('v6_01_c4_plant_exterior.png');
+    const t1 = await waitForCutsceneTime(0.76);
+    console.log('SNAP 1 cutscene t =', t1);
+    await snap('v7_01_gritty_c4_plant.png');
 
-    await sleep(1100); // ~1.92s: Taking side cover behind left concrete buttress, M4 raised!
-    await snap('v6_02_c4_side_cover.png');
+    // 2. Volumetric Door-Breach Fireball, Shockwave & Flying Steel Doors (EXACT detonation peak t ~ 2.48s)!
+    const t2 = await waitForCutsceneTime(2.47);
+    console.log('SNAP 2 cutscene t =', t2);
+    await snap('v7_02_volumetric_breach_fireball.png');
 
-    await sleep(620); // ~2.54s: DETONATION! Steel breach doors blowing inward off hinges!
-    await snap('v6_03_c4_door_detonation.png');
+    // 3. Rushing Straight Through Swirling Breach Smoke & Embers (t ~ 3.35s)!
+    const t3 = await waitForCutsceneTime(3.35);
+    console.log('SNAP 3 cutscene t =', t3);
+    await snap('v7_03_smoke_rush_in.png');
 
-    await sleep(1050); // ~3.59s: Rushing straight through the smoking breached doorway!
-    await snap('v6_04_c4_breach_rush_in.png');
+    // Wait for live combat handoff
+    for (let i = 0; i < 120; i++) {
+      const t = await evalJs(`window.__CALL_OF_NEON__.getCutsceneTime()`);
+      if (t < 0) break;
+      await sleep(50);
+    }
+    await sleep(250);
 
-    await sleep(1750); // ~5.34s: Live combat!
+    // 4. REAL BLOODY RED HURT SCREEN CHECK!
+    await evalJs(`window.__CALL_OF_NEON__.simulateDamage(80)`);
+    await sleep(120);
+    await snap('v7_04_bloody_damage_screen.png');
 
-    // 5. BLACK OPS 4 STIM SHOT ANIMATION + EMERALD GREEN SCREEN EFFECT!
-    await evalJs(`window.__CALL_OF_NEON__.triggerStim()`);
-    await sleep(220);
-    await snap('v6_05_stim_shot_green_fx.png');
+    // 5. LIVE REAL KEYBOARD 'KeyC' CROUCH TEST BEHIND BARRIER!
+    await evalJs(`window.__CALL_OF_NEON__.teleport(0.4, 5.45, 0.0, 0.02, 0.0)`);
+    const beforeCrouch = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', key: 'c' }))`);
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC', key: 'c' }))`);
     await sleep(550);
-
-    // 6. PHYSICAL WALKING UP THE SOUTH-EAST STAIRS TEST (PROVES ZERO INVISIBLE AABB CLIPPING!)
-    await evalJs(`window.__CALL_OF_NEON__.teleport(8.4, 9.2, 0.0, 0.0, 0.0)`);
-    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))`);
-    await sleep(1350);
-    await evalJs(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))`);
-    const stairState = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
-    console.log('STAIR WALK TEST (should be Y ~ 4.93m up on catwalk!):', stairState);
-
-    // 7. LIVE VICTORY REWARD FINALE -> 24K GOLD MASTERY CAMO + OPEN NORTH BLAST DOORS + SUNLIT EXTRACTION VAULT!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -7.8, 0.0, 0.02, 0.0)`);
-    await evalJs(`window.__CALL_OF_NEON__.triggerVictoryPreview()`);
-    await sleep(1650); // Wait for slow-mo to ease & heavy North Blast Doors to slide wide open!
-    await snap('v6_06_victory_gold_camo_open_vault.png');
-
-    // 8. WALK STRAIGHT INTO THE SUNLIT GOLDEN EXTRACTION VAULT WITH 24K GOLD M4A1!
-    await evalJs(`window.__CALL_OF_NEON__.teleport(0.0, -15.2, 0.0, 0.02, 0.0)`);
-    await sleep(300);
-    await snap('v6_07_inside_golden_extraction_vault.png');
+    const afterCrouch = await evalJs(`JSON.stringify(window.__CALL_OF_NEON__.getCoverState())`);
+    console.log('BEFORE KeyC:', beforeCrouch);
+    console.log('AFTER  KeyC (must be Y ~ 0.92 & inCover: true!):', afterCrouch);
+    await snap('v7_05_crouch_keyc_verified.png');
 
     const perf = await evalJs(`document.getElementById('perf-readout')?.textContent`);
     console.log('PERF:', perf);

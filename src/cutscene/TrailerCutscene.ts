@@ -23,6 +23,7 @@ export class TrailerCutscene {
   private firedFlags = new Set<string>();
 
   private readonly visorEl = document.getElementById('visor-boot-overlay')!;
+  private readonly breachFlashEl = document.getElementById('breach-flash')!;
   private readonly captionEl = document.getElementById('cutscene-caption')!;
   private readonly captionTextEl = document.getElementById('cutscene-caption-text')!;
 
@@ -64,6 +65,7 @@ export class TrailerCutscene {
     document.body.classList.add('cinematic-bars');
     document.getElementById('hud')?.classList.add('hud-hidden');
     this.visorEl.classList.remove('active');
+    this.breachFlashEl.style.opacity = '0';
     this.captionEl.classList.remove('visible');
 
     this.player.resetToSpawn();
@@ -97,6 +99,10 @@ export class TrailerCutscene {
     });
 
     this.audio.play('cutscene_riser', 0.85, 1.0, true);
+  }
+
+  getElapsed(): number {
+    return this.elapsed;
   }
 
   abortToGameplay(): void {
@@ -138,25 +144,25 @@ export class TrailerCutscene {
       if (t >= 2.18) this.once('beep5', () => this.audio.play('c4_beep', 0.98, 1.34, true));
     }
 
-    // ==================== PHASE 2: DETONATION — BREACH DOORS BLOW INWARD! (2.38s+) ====================
+    // ==================== PHASE 2: CINEMATIC VOLUMETRIC C4 DETONATION! (2.38s+) ====================
     const tBlast = t - 2.38;
     if (tBlast >= 0) {
       this.once('c4Detonate', () => {
         this.audio.play('c4_breach_boom', 1.0, 1.0, true);
         this.audio.play('voice_hook', 0.95, 1.0, true);
         this.level.setAllLightsPower(1.0);
-        // Directional breach blast sparks & billowing dust cloud bursting out of the steel doorway!
-        this.vfx.spawnDroneExplosion(new THREE.Vector3(0, 1.45, 13.35));
-        this.vfx.spawnImpact(new THREE.Vector3(-0.6, 1.5, 13.5), new THREE.Vector3(0.3, 0.2, 1).normalize(), true);
-        this.vfx.spawnImpact(new THREE.Vector3(0.6, 1.3, 13.5), new THREE.Vector3(-0.3, 0.2, 1).normalize(), true);
-        for (let s = 0; s < 5; s++) {
-          this.vfx.spawnMuzzleSmoke(
-            new THREE.Vector3((s - 2) * 0.45, 0.8 + (s % 3) * 0.55, 13.2),
-            new THREE.Vector3((s - 2) * 0.2, 0.35, -1.0).normalize()
-          );
-        }
+        // Full volumetric fireball + concussive shockwave + 34 billowing breach smoke clouds + 75 glowing sparks + 24 debris chunks!
+        this.vfx.spawnDoorBreachBlast(new THREE.Vector3(0, 1.42, 13.55));
         this.captionTextEl.textContent = 'BREACH! Push in — hit the Security Override!';
       });
+      // Heavy metallic crash + concrete dust puff as the two blown-off steel door panels slam onto the floor inside!
+      if (tBlast >= 0.36) {
+        this.once('doorCrash', () => {
+          this.audio.play('cutscene_lights', 0.88, 0.62, true);
+          this.vfx.spawnImpact(new THREE.Vector3(-1.5, 0.25, 10.6), new THREE.Vector3(0, 1, 0), false);
+          this.vfx.spawnImpact(new THREE.Vector3( 1.8, 0.25, 10.1), new THREE.Vector3(0, 1, 0), false);
+        });
+      }
       this.level.updateBreachDoorBlast(tBlast);
     }
 
@@ -224,8 +230,10 @@ export class TrailerCutscene {
       if (t >= 4.05) this.once('step3', () => this.audio.playFootstep(true));
     }
 
-    // Concussive C4 blast shockwave shake right at t = 2.38s!
+    // Concussive C4 blast shockwave shake & exposure flash right at t = 2.38s!
     const blastShake = tBlast >= 0 && tBlast < 0.78 ? Math.exp(-tBlast * 5.2) : 0;
+    const flashOpacity = tBlast >= 0 && tBlast < 0.34 ? Math.pow(1 - tBlast / 0.34, 2.1) * 0.56 : 0;
+    this.breachFlashEl.style.opacity = flashOpacity.toFixed(3);
     const shakeX = Math.sin(t * 98) * 0.032 * blastShake;
     const shakeY = Math.cos(t * 114) * 0.028 * blastShake;
 
@@ -297,6 +305,7 @@ export class TrailerCutscene {
     this.active = false;
     document.body.classList.remove('cinematic-bars');
     this.visorEl.classList.remove('active');
+    this.breachFlashEl.style.opacity = '0';
     this.captionEl.classList.remove('visible');
     document.getElementById('hud')?.classList.remove('hud-hidden');
 

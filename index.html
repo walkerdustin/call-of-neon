@@ -14,9 +14,10 @@
   <body>
     <canvas id="viewport"></canvas>
 
-    <!-- Damage Blood/Vignette, BO4 Emerald Stim Shot Rush & Visor Boot Overlays -->
+    <!-- Damage Blood/Vignette, BO4 Emerald Stim Shot Rush, Concussive Breach Flash & Visor Boot Overlays -->
     <div id="damage-overlay"></div>
     <div id="stim-overlay"></div>
+    <div id="breach-flash"></div>
     <div id="visor-boot-overlay">
       <div class="visor-scanline"></div>
       <div class="visor-corners">
@@ -112,6 +113,7 @@
           </div>
           <div class="bo4-hp-num" id="health-value">150</div>
         </div>
+        <div class="bo4-stance-pill" id="stance-badge">STAND &bull; [C] CROUCH</div>
       </div>
 
       <!-- Bottom-Center: Iconic BO4 3-Slot Specialist Ability Strip -->
@@ -203,7 +205,7 @@
 
         <div class="start-controls-grid">
           <div><kbd>W A S D</kbd> Move</div>
-          <div><kbd>C / V</kbd> Crouch Cover</div>
+          <div><kbd>C / V / ALT</kbd> Crouch Cover</div>
           <div><kbd>1 / 2 / Q</kbd> M4A1 / Pistol</div>
           <div><kbd>E</kbd> Use / Restock</div>
           <div><kbd>LMB / RMB</kbd> Fire / ADS</div>

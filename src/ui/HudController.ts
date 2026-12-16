@@ -35,6 +35,7 @@ export class HudController {
   private readonly objWpDist = document.getElementById('obj-wp-dist')!;
   private readonly damageOverlay = document.getElementById('damage-overlay')!;
   private readonly stimOverlay = document.getElementById('stim-overlay')!;
+  private readonly stanceBadge = document.getElementById('stance-badge')!;
   private readonly victoryBanner = document.getElementById('victory-banner')!;
   private readonly vicRankEl = document.getElementById('vic-rank')!;
   private readonly vicStatsEl = document.getElementById('vic-stats')!;
@@ -47,6 +48,66 @@ export class HudController {
   private damageFlash = 0;
   private stimFlash = 0;
   private droneTags = new Map<number, { el: HTMLDivElement; fill: HTMLDivElement }>();
+
+  constructor() {
+    this.buildBloodyDamageOverlay();
+  }
+
+  /** Generates a rich Call of Duty crimson blood-splatter & red peripheral vignette texture on #damage-overlay! */
+  private buildBloodyDamageOverlay(): void {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 576;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+
+    // 1. Deep bloody crimson radial edge wash (keeps center crosshair clear!)
+    const g = ctx.createRadialGradient(512, 288, 130, 512, 288, 560);
+    g.addColorStop(0.0, 'rgba(130, 0, 8, 0.0)');
+    g.addColorStop(0.45, 'rgba(145, 4, 10, 0.16)');
+    g.addColorStop(0.75, 'rgba(155, 6, 12, 0.56)');
+    g.addColorStop(1.0, 'rgba(92, 0, 4, 0.92)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1024, 576);
+
+    // 2. Organic crimson arterial blood splatter clusters & droplets around screen perimeter!
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 68; i++) {
+      // Place splatters strictly around outer border ring (never blocking center aim!)
+      const angle = rand() * Math.PI * 2;
+      const distRatio = 0.62 + rand() * 0.42;
+      const sx = 512 + Math.cos(angle) * 512 * distRatio;
+      const sy = 288 + Math.sin(angle) * 288 * distRatio;
+      const rad = 14 + rand() * 52;
+
+      const sg = ctx.createRadialGradient(sx, sy, rad * 0.1, sx, sy, rad);
+      sg.addColorStop(0.0, `rgba(128, 4, 8, ${0.42 + rand() * 0.34})`);
+      sg.addColorStop(0.55, `rgba(98, 2, 6, ${0.26 + rand() * 0.2})`);
+      sg.addColorStop(1.0, 'rgba(70, 0, 4, 0.0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, rad * (0.7 + rand() * 0.7), rad * (0.6 + rand() * 0.6), rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny crisp crimson micro-droplets around each splatter
+      for (let d = 0; d < 4; d++) {
+        const dx = sx + (rand() - 0.5) * rad * 1.9;
+        const dy = sy + (rand() - 0.5) * rad * 1.9;
+        const dr = 2 + rand() * 5.5;
+        ctx.fillStyle = `rgba(148, 6, 12, ${0.45 + rand() * 0.35})`;
+        ctx.beginPath();
+        ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    this.damageOverlay.style.backgroundImage = `url(${c.toDataURL('image/png')})`;
+  }
 
   triggerHitmarker(crit: boolean, killed: boolean): void {
     this.hitmarker.classList.remove('active', 'crit', 'kill');
@@ -332,11 +393,14 @@ export class HudController {
       ? '0'
       : String(Math.max(0, 1 - weapon.adsAmount * 1.55));
 
-    // BO4 compact 6-bar white health strip
+    // BO4 compact 6-bar white health strip + live CROUCH/STAND stance indicator!
     const hpPct = Math.max(0, (playerState.hp / playerState.maxHp) * 100);
     this.healthVal.textContent = String(Math.ceil(playerState.hp));
     this.healthFill.style.width = `${hpPct}%`;
     this.healthLag.style.width = `${hpPct}%`;
+
+    this.stanceBadge.textContent = playerState.crouching ? 'CROUCHED' : 'STAND • [C] CROUCH';
+    this.stanceBadge.classList.toggle('crouched', playerState.crouching);
 
     this.waveVal.textContent = String(playerState.wave);
     this.scoreVal.textContent = String(playerState.score);
@@ -389,9 +453,12 @@ export class HudController {
       this.centerPrompt.classList.remove('visible');
     }
 
-    this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
-    const lowHpTint = playerState.hp < 55 ? (55 - playerState.hp) / 90 : 0;
-    this.damageOverlay.style.opacity = String(Math.min(0.92, Math.max(this.damageFlash * 0.78, lowHpTint)));
+    this.damageFlash = Math.max(0, this.damageFlash - dt * 1.45);
+    // Persistent bloody red peripheral vignette + heartbeat throb whenever HP is hurt (< 120 HP)!
+    const hurtRatio = playerState.hp < 120 ? (120 - playerState.hp) / 100 : 0;
+    const heartbeat = hurtRatio > 0.25 ? 0.86 + 0.14 * Math.sin(time * 9.5) : 1.0;
+    const bloodyAlpha = Math.min(0.96, Math.max(this.damageFlash * 0.92, hurtRatio * 0.82 * heartbeat));
+    this.damageOverlay.style.opacity = String(bloodyAlpha);
 
     // Authentic Black Ops 4 green-cyan Stim Shot peripheral rush + brief pulse!
     this.stimFlash = Math.max(0, this.stimFlash - dt * 1.15);

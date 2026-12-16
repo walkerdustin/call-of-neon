@@ -79,20 +79,28 @@ body.cinematic-bars .letterbox {
   margin-right: 6px;
 }
 
-/* ===== DAMAGE & SUBTLE VISOR BOOT OVERLAYS ===== */
+/* ===== BLOODY RED COD DAMAGE OVERLAY ===== */
 #damage-overlay {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 20;
+  z-index: 21;
   opacity: 0;
-  background: radial-gradient(
-    ellipse at center,
-    transparent 44%,
-    rgba(195, 16, 22, 0.45) 82%,
-    rgba(155, 0, 12, 0.88) 100%
-  );
-  transition: opacity 0.12s ease-out;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 130px rgba(170, 0, 12, 0.85);
+  transition: opacity 0.09s ease-out;
+}
+
+/* Concussive C4 door-breach blast exposure flash */
+#breach-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+  opacity: 0;
+  background: radial-gradient(circle at 64% 52%, rgba(255, 242, 200, 0.88) 0%, rgba(255, 168, 64, 0.52) 45%, rgba(255, 92, 18, 0.14) 100%);
 }
 
 #visor-boot-overlay {
@@ -471,6 +479,23 @@ body.trailer-clean #perf-readout {
   color: #ffffff;
   min-width: 34px;
   text-align: right;
+}
+.bo4-stance-pill {
+  margin-top: 5px;
+  display: inline-block;
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: rgba(215, 222, 228, 0.72);
+  background: rgba(12, 14, 17, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.bo4-stance-pill.crouched {
+  color: #0f1214;
+  background: var(--bo4-yellow);
+  border-color: var(--bo4-yellow);
+  font-weight: 700;
 }
 
 /* Bottom-Center: Iconic BO4 3-Slot Specialist Ability Strip */

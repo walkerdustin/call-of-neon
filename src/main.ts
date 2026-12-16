@@ -60,7 +60,7 @@ async function bootstrap() {
   const worldCamera = new THREE.PerspectiveCamera(
     76,
     window.innerWidth / window.innerHeight,
-    0.08,
+    0.12,
     90
   );
 
@@ -260,6 +260,7 @@ async function bootstrap() {
   (window as unknown as Record<string, unknown>).__CALL_OF_NEON__ = {
     startWithCutscene: () => startSession(true),
     startCombat: () => startSession(false),
+    getCutsceneTime: () => (cutscene.active ? cutscene.getElapsed() : -1),
     setAds: (on: boolean) => {
       mouseAim = on;
     },
@@ -285,6 +286,12 @@ async function bootstrap() {
       weapon.triggerStimAnimation();
       hud.triggerStimFlash();
       audio.play('stim_inject', 0.92, 1.0);
+    },
+    simulateDamage: (amount = 75) => {
+      playerHp = Math.max(25, playerHp - amount);
+      timeSinceDamage = 0;
+      hud.triggerDamageFlash();
+      player.addScreenShake(0.022);
     },
     triggerVictoryPreview: () => {
       drones.clearAll();

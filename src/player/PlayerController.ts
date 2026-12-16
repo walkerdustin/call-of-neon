@@ -39,7 +39,7 @@ export class PlayerController {
   private lastStepHalf = 0;
 
   private readonly standEyeHeight = 1.68;
-  private readonly crouchEyeHeight = 0.96;
+  private readonly crouchEyeHeight = 0.92;
   private currentEyeHeight = 1.68;
   private feetY = 0;
 
@@ -54,12 +54,12 @@ export class PlayerController {
   constructor(audio: AudioManager) {
     this.audio = audio;
 
-    // Bind C (toggle) and V (hold) for crouch — NEVER Ctrl, which triggers Chrome's Ctrl+W tab close!
+    // Rock-solid Crouch: C (toggle), V (hold), or Left Alt (hold) — NEVER Ctrl (avoids Chrome Ctrl+W tab close!)
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyC' && !e.repeat) {
+      if ((e.code === 'KeyC' || e.key.toLowerCase() === 'c') && !e.repeat) {
         this.crouchToggled = !this.crouchToggled;
       }
-      if (e.code === 'Space' || e.code === 'Tab') {
+      if (e.code === 'Space' || e.code === 'Tab' || e.code === 'AltLeft') {
         e.preventDefault();
       }
       this.keys.add(e.code);
@@ -166,8 +166,12 @@ export class PlayerController {
     let forwardIn = 0;
     let rightIn = 0;
     let sprinting = false;
-    // C (toggle) or V (hold) — zero Ctrl+W browser conflict!
-    let crouching = this.forcedCrouch || this.crouchToggled || this.keys.has('KeyV');
+    // C (toggle) or V / AltLeft (hold) — zero Ctrl+W browser conflict!
+    let crouching =
+      this.forcedCrouch ||
+      this.crouchToggled ||
+      this.keys.has('KeyV') ||
+      this.keys.has('AltLeft');
 
     if (!controlsLocked) {
       if (this.keys.has('KeyW')) forwardIn += 1;

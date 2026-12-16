@@ -399,67 +399,83 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     return { root: clone, box: finalBox };
   };
 
-  // ===================== 1. MATTE CONCRETE FLOOR + EXPANSION JOINTS + TACTICAL FLOOR MARKINGS =====================
-  // Large continuous matte slab covering all wings (-12..+11 X, -14.5..+14.0 Z)
-  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(25, 30), floorMat);
+  // ===================== 1. MATTE CONCRETE FLOOR (ZERO COPLANAR OVERLAP -> ZERO Z-FIGHTING!) =====================
+  // Main Combat Bay floor strictly covers Z = -14.0 .. +13.5 (no overlap with Exterior Corridor or North Vault!)
+  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(25, 27.5), floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(-0.5, 0, -0.25);
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
   shootableMeshes.push(floorMesh);
 
-  // Subtle recessed concrete expansion joints (adds grounded architectural scale!)
-  const jointMat = new THREE.MeshStandardMaterial({ color: 0x3b3a38, roughness: 0.95, metalness: 0.02 });
+  // Subtle recessed concrete expansion joints with polygonOffset -> ZERO flicker at any distance!
+  const jointMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3a38,
+    roughness: 0.95,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
   for (const jz of [-10, -5, 0, 5, 9.5]) {
     const line = new THREE.Mesh(new THREE.PlaneGeometry(22, 0.04), jointMat);
     line.rotation.x = -Math.PI / 2;
-    line.position.set(-0.5, 0.003, jz);
+    line.position.set(-0.5, 0.007, jz);
     group.add(line);
   }
   for (const jx of [-8, -4, 0, 4, 8]) {
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 27), jointMat);
     line.rotation.x = -Math.PI / 2;
-    line.position.set(jx, 0.003, -0.5);
+    line.position.set(jx, 0.009, -0.5);
     group.add(line);
   }
 
   // Heavy tactical rubber floor mats in Staging Vestibule & Ammo Resupply Bay
-  const stagingMat = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.02, 3.6), rubberMat);
-  stagingMat.position.set(0, 0.01, 10.6);
+  const stagingMat = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.024, 3.6), rubberMat);
+  stagingMat.position.set(0, 0.012, 10.6);
   stagingMat.receiveShadow = true;
   group.add(stagingMat);
 
-  const ammoBayMat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.02, 5.4), rubberMat);
-  ammoBayMat.position.set(-9.7, 0.01, 4.0);
+  const ammoBayMat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.024, 5.4), rubberMat);
+  ammoBayMat.position.set(-9.7, 0.012, 4.0);
   ammoBayMat.receiveShadow = true;
   group.add(ammoBayMat);
 
-  // Painted yellow tactical boundary strips & floor stencils
+  // Painted yellow tactical boundary strips & floor stencils (polygonOffset prevents ALL Z-fighting!)
   const yellowPaintMat = new THREE.MeshStandardMaterial({
     color: 0xd09a20,
     roughness: 0.78,
     metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   for (const sz of [7.8, -11.5]) {
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 0.14), yellowPaintMat);
     strip.rotation.x = -Math.PI / 2;
-    strip.position.set(0, 0.004, sz);
+    strip.position.set(0, 0.012, sz);
     group.add(strip);
   }
-  // Yellow safety border around West Ammo Resupply Bay entrance
   const ammoLine = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 5.4), yellowPaintMat);
   ammoLine.rotation.x = -Math.PI / 2;
-  ammoLine.position.set(-7.9, 0.004, 4.0);
+  ammoLine.position.set(-7.9, 0.012, 4.0);
   group.add(ammoLine);
 
   const addFloorDecal = (label: string, x: number, z: number, rotY = 0, w = 5.4, accent?: string) => {
     const d = new THREE.Mesh(
       new THREE.PlaneGeometry(w, w * 0.185),
-      new THREE.MeshBasicMaterial({ map: makeFloorDecalTexture(label, accent), transparent: true, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        map: makeFloorDecalTexture(label, accent),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
     );
     d.rotation.x = -Math.PI / 2;
     d.rotation.z = rotY;
-    d.position.set(x, 0.006, z);
+    d.position.set(x, 0.014, z);
     group.add(d);
   };
   addFloorDecal('LIVE LINE // BREACH', 0, 7.2, 0, 5.8);
@@ -474,10 +490,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   group.add(ceiling);
 
   // --- A. NORTH WALL WITH REAL OPENABLE BLAST DOORWAY -> GOLDEN EXTRACTION VAULT! (Z = -14.0) ---
-  // Left & Right North wall segments + header above the 4.2m x 2.8m Extraction Blast Doorway!
+  // Left & Right North wall segments + flush non-overlapping header above the 4.2m x 2.8m Extraction Blast Doorway!
   addBox(7.8, H, 0.8, -6.0, H / 2, -14.2, concreteWallMat, { collide: true });
   addBox(7.8, H, 0.8, 6.0, H / 2, -14.2, concreteWallMat, { collide: true });
-  addBox(4.4, H - 2.8, 0.8, 0.0, 2.8 + (H - 2.8) / 2, -14.2, concreteWallMat, { collide: true });
+  addBox(4.2, H - 2.8, 0.8, 0.0, 2.8 + (H - 2.8) / 2, -14.2, concreteWallMat, { collide: true });
 
   // 45° Chamfered NW Concrete Corner Bulkhead (NO giant rotated AABB -> tight corner collision box!)
   addBox(4.8, H, 0.7, -7.8, H / 2, -12.3, concreteWallMat, { collide: false, rotY: Math.PI / 4 });
@@ -518,24 +534,24 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   addBox(0.7, H, 4.4, -5.7, H / 2, 11.4, concreteWallMat, { collide: true });
   addBox(0.7, H, 3.2, 6.8, H / 2, 12.2, concreteWallMat, { collide: true });
 
-  // South Breach Bulkhead Wall SPLIT around a real 2.8m x 2.75m Armored Breach Doorway at X = [-1.4..+1.4], Z = 13.5!
+  // South Breach Bulkhead Wall SPLIT cleanly around a real 2.8m x 2.75m Armored Breach Doorway (zero coplanar overlap!)
   addBox(4.4, H, 0.8, -3.6, H / 2, 13.5, concreteWallMat, { collide: true });
   addBox(5.2, H, 0.8, 4.0, H / 2, 13.5, concreteWallMat, { collide: true });
-  addBox(3.0, H - 2.75, 0.8, 0.0, 2.75 + (H - 2.75) / 2, 13.5, concreteWallMat, { collide: true });
-  // Heavy Steel Breach Doorway Jamb & Lintel Frame
+  addBox(2.8, H - 2.75, 0.8, 0.0, 2.75 + (H - 2.75) / 2, 13.5, concreteWallMat, { collide: true });
+  // Heavy Steel Breach Doorway Jamb & Lintel Frame (zero coplanar face overlap!)
   addBox(0.24, 2.85, 0.96, -1.48, 1.425, 13.5, darkSteelMat);
   addBox(0.24, 2.85, 0.96,  1.48, 1.425, 13.5, darkSteelMat);
-  addBox(3.20, 0.24, 0.98,  0.0,  2.84,  13.5, darkSteelMat);
-  addBox(3.16, 0.14, 1.00,  0.0,  2.76,  13.5, hazardMat);
+  addBox(3.20, 0.22, 0.98,  0.0,  2.96,  13.5, darkSteelMat);
+  addBox(3.16, 0.14, 1.04,  0.0,  2.76,  13.5, hazardMat);
 
   addBox(12.2, 0.45, 4.2, 0.4, 3.9, 11.4, darkSteelMat);
   addBox(0.12, 2.0, 3.6, -5.3, 2.1, 11.3, woodSlatMat);
   addBox(0.12, 2.0, 2.6, 6.2, 2.1, 12.1, crimsonWallMat);
 
-  // EXTERIOR BREACH ENTRY CORRIDOR (Outside the room: Z = +13.5 .. +19.5, X = -4.2 .. +4.2!)
-  const extFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 7.0), floorMat);
+  // EXTERIOR BREACH ENTRY CORRIDOR (strictly Z = +13.5 .. +20.0 -> ZERO floor overlap with floorMesh!)
+  const extFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 6.5), floorMat);
   extFloor.rotation.x = -Math.PI / 2;
-  extFloor.position.set(0, 0, 16.5);
+  extFloor.position.set(0, 0, 16.75);
   extFloor.receiveShadow = true;
   group.add(extFloor);
 
@@ -546,7 +562,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   // Thick Left Concrete Side-Cover Buttress right beside the breach door so player takes cover on the left!
   addBox(1.55, 3.5, 0.85, -2.35, 1.75, 14.32, pillarConcreteMat, { collide: true });
   addBox(1.60, 0.24, 0.88, -2.35, 1.20, 14.32, hazardMat);
-  addBox(0.14, 3.5, 0.14, -1.56, 1.75, 14.74, darkSteelMat);
+  addBox(0.14, 3.46, 0.14, -1.56, 1.73, 14.76, darkSteelMat);
 
   // Exterior Corridor Sign & Gritty Amber Industrial Bulkhead Lamp
   const extSign = new THREE.Mesh(
@@ -625,10 +641,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     }
   }
 
-  // Elevated Steel Catwalk Deck (Z = -7.6 .. +4.1, Y = 3.25m — 100% WALKABLE!)
+  // Elevated Steel Catwalk Deck (clean non-overlapping edge fascia!)
   const CATWALK_Y = 3.25;
-  addBox(2.3, 0.22, 11.7, 8.45, CATWALK_Y - 0.11, -1.75, darkSteelMat, { castShadow: false });
-  addBox(0.14, 0.22, 11.7, 7.32, CATWALK_Y - 0.06, -1.75, hazardMat);
+  addBox(2.26, 0.22, 11.7, 8.48, CATWALK_Y - 0.11, -1.75, darkSteelMat, { castShadow: false });
+  addBox(0.10, 0.24, 11.72, 7.30, CATWALK_Y - 0.10, -1.75, hazardMat);
   walkableSurfaces.push({
     minX: 7.20,
     maxX: 9.60,
@@ -771,9 +787,9 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   });
   addBox(2.84, 0.14, 0.46, 0.2, 0.12, -5.2, hazardMat);
   addBox(2.84, 0.10, 0.46, 0.2, 1.18, -5.2, gunmetalSteelMat);
-  // Left & right armored side-wings on center shield
-  addBox(0.28, 1.95, 0.42, -1.08, 0.975, -5.2, darkSteelMat, { collide: true, los: true });
-  addBox(0.28, 1.95, 0.42, 1.48, 0.975, -5.2, darkSteelMat, { collide: true, los: true });
+  // Left & right armored side-wings on center shield (thicker d=0.48 -> clean relief, ZERO coplanar Z-fighting!)
+  addBox(0.28, 1.95, 0.48, -1.08, 0.975, -5.2, darkSteelMat, { collide: true, los: true });
+  addBox(0.28, 1.95, 0.48, 1.48, 0.975, -5.2, darkSteelMat, { collide: true, los: true });
   // Tinted armored glass viewport across top center (see drones moving while crouched/covered!)
   addBox(2.26, 0.66, 0.08, 0.2, 1.56, -5.2, ballisticGlassMat, { los: false });
   addBox(2.84, 0.12, 0.44, 0.2, 1.92, -5.2, darkSteelMat);
@@ -843,14 +859,14 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     group.add(cap);
   }
 
-  // 4. Heavy Floor Power Cable Ramps snaking across the bay from the Server Cabinets & Control Room!
+  // 4. Heavy Floor Power Cable Ramps (1.5cm clean vertical relief -> ZERO Z-fighting!)
   for (const [cx, cz, len, ry] of [
     [4.4, -6.8, 6.2, 0.35],
     [-4.2, 1.6, 5.4, -0.22],
     [0.0, -9.2, 4.6, 0.0],
   ]) {
-    addBox(0.28, 0.045, len, cx, 0.022, cz, darkSteelMat, { rotY: ry, los: false });
-    addBox(0.10, 0.048, len, cx, 0.024, cz, hazardMat, { rotY: ry, los: false });
+    addBox(0.28, 0.036, len, cx, 0.018, cz, darkSteelMat, { rotY: ry, los: false });
+    addBox(0.10, 0.016, len - 0.04, cx, 0.044, cz, hazardMat, { rotY: ry, los: false });
   }
 
   // 5. Overhead Steel Cable Trays spanning under ceiling trusses
@@ -1121,10 +1137,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   );
   colliders.push(northDoorCollider);
 
-  // SUNLIT GOLDEN EXTRACTION VAULT & GOLD MASTERY ARMORY BEHIND THE NORTH BLAST DOORS!
+  // SUNLIT GOLDEN EXTRACTION VAULT BEHIND THE NORTH BLAST DOORS (strictly Z = -22.0 .. -14.0 -> ZERO floor overlap!)
   const vaultFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 8.0), floorMat);
   vaultFloor.rotation.x = -Math.PI / 2;
-  vaultFloor.position.set(0, 0, -17.8);
+  vaultFloor.position.set(0, 0, -18.0);
   vaultFloor.receiveShadow = true;
   group.add(vaultFloor);
 
@@ -1388,10 +1404,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     // Bright directional breach flash right inside the doorway!
     breachFlashLight.intensity = tSinceBlast >= 0 && tSinceBlast < 0.35 ? 36 * Math.exp(-tSinceBlast * 12) : 0;
 
-    // Physically fling BOTH heavy armored steel door leaves INWARD off their hinges onto the Staging Vestibule floor!
-    const flyT = THREE.MathUtils.clamp(tSinceBlast / 0.58, 0, 1);
-    const easeOut = 1 - Math.pow(1 - flyT, 2.4);
-    const arcY = Math.sin(flyT * Math.PI) * 0.45;
+    // Physically fling BOTH heavy armored steel door leaves violently INWARD off their hinges (0.36s flight + floor slam)!
+    const flyT = THREE.MathUtils.clamp(tSinceBlast / 0.36, 0, 1);
+    const easeOut = 1 - Math.pow(1 - flyT, 2.2);
+    const arcY = Math.sin(flyT * Math.PI) * 0.55;
 
     // Left leaf blows inward & left, slamming flat onto the floor at (-1.55, 0.12, 10.6)!
     breachDoorL.position.set(
