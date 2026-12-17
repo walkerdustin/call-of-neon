@@ -3,7 +3,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { LoadedAssets, PhotoscannedPropKey } from '../engine/AssetLoader';
 import type { GraphicsSettings } from '../engine/QualitySettings';
 import type { WalkableSurface } from '../player/PlayerController';
-import { createVolumetricBeamMaterial } from '../shaders/VolumetricBeamMaterial';
 
 export interface ShootableEntry {
   obj: THREE.Object3D;
@@ -12,8 +11,6 @@ export interface ShootableEntry {
 
 export interface FloodlightBank {
   spotLights: THREE.SpotLight[];
-  beamMeshes: THREE.Mesh[];
-  beamMaterials: THREE.ShaderMaterial[];
   diffuserMaterials: THREE.MeshStandardMaterial[];
   targetIntensity: number;
   currentIntensity: number;
@@ -1345,21 +1342,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   projLens.matrixAutoUpdate = false;
   group.add(projLens);
 
-  // Volumetric projector light cone from ceiling beamer -> drop-down screen!
-  const projBeamMat = createVolumetricBeamMaterial(0xd8ecff, 0.0);
-  const projOrigin = new THREE.Vector3(0, H - 0.72, -6.82);
-  const projTarget = new THREE.Vector3(0, SCREEN_TOP_Y - 0.06 - SCREEN_H * 0.5, SCREEN_Z);
-  const projLen = projOrigin.distanceTo(projTarget);
-  const projBeamGeo = new THREE.ConeGeometry(1.95, projLen, 20, 1, true);
-  // Orient cone so tip (apex) sits at projector lens and wide base lands on the screen (+Z for Mesh.lookAt)!
-  projBeamGeo.translate(0, -projLen * 0.5, 0);
-  projBeamGeo.rotateX(Math.PI / 2);
-  const projBeamMesh = new THREE.Mesh(projBeamGeo, projBeamMat);
-  projBeamMesh.position.copy(projOrigin);
-  projBeamMesh.lookAt(projTarget);
-  projBeamMesh.visible = false;
-  group.add(projBeamMesh);
-
   // OPENABLE NORTH ARMORED DOUBLE BLAST DOORS (recessed cleanly inside wall pocket Z = -14.22 so sliding open hides 100% cleanly!)
   const northDoorL = new THREE.Mesh(new THREE.BoxGeometry(2.12, 2.80, 0.22), darkSteelMat);
   northDoorL.position.set(-1.07, 1.40, -14.22);
@@ -1436,11 +1418,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   const vaultSunLight = new THREE.PointLight(0xffdf96, 18.0, 14.0, 1.4);
   vaultSunLight.position.set(0, 3.6, -17.8);
   group.add(vaultSunLight);
-
-  const vaultBeamMat = createVolumetricBeamMaterial(0xffd478, 0.085);
-  const vaultBeam = new THREE.Mesh(new THREE.ConeGeometry(2.6, 4.4, 24, 1, true), vaultBeamMat);
-  vaultBeam.position.set(0, 2.2, -18.2);
-  group.add(vaultBeam);
 
   let extractionOpenTarget = 0;
   let extractionOpenProgress = 0;
@@ -1556,8 +1533,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     const z = bankZ[b];
     const bank: FloodlightBank = {
       spotLights: [],
-      beamMeshes: [],
-      beamMaterials: [],
       diffuserMaterials: [],
       targetIntensity: 1.0,
       currentIntensity: 1.0,
@@ -1587,15 +1562,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       diffuser.matrixAutoUpdate = false;
       group.add(diffuser);
       bank.diffuserMaterials.push(diffMat);
-
-      const beamMat = createVolumetricBeamMaterial(0xe4ecf4, 0.042);
-      const beam = new THREE.Mesh(new THREE.ConeGeometry(4.2, 7.0, 20, 1, true), beamMat);
-      beam.position.set(lx, H - 3.6, z);
-      beam.updateMatrix();
-      beam.matrixAutoUpdate = false;
-      group.add(beam);
-      bank.beamMeshes.push(beam);
-      bank.beamMaterials.push(beamMat);
     }
 
     // Single shadow-casting key SpotLight on center bank (b === 1) — scaled dynamically by Quality Settings!
@@ -1691,7 +1657,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
 
   const applyBankPower = (b: number, bank: FloodlightBank, p: number) => {
     for (const s of bank.spotLights) s.intensity = (b === 1 ? 84 : 66) * p;
-    for (const bm of bank.beamMaterials) bm.uniforms.uOpacity.value = 0.042 * p;
     for (const dm of bank.diffuserMaterials) dm.emissiveIntensity = 0.1 + 2.7 * p;
   };
   const setLightBankPower = (bankIndex: number, power: number) => {
@@ -1779,7 +1744,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     screenBacking.visible = active;
     screenCanvas.visible = active;
     screenBottomBar.visible = active;
-    projBeamMesh.visible = active;
   };
 
   const setBroadcastVideoTexture = (tex: THREE.VideoTexture) => {
@@ -1804,8 +1768,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     screenVideoMesh.visible = showVideo;
     screenVideoMat.opacity = videoOpacity;
 
-    projBeamMesh.visible = projectorOn && p >= 0.85;
-    projBeamMat.uniforms.uOpacity.value = projectorOn ? 0.055 * Math.max(0.35, videoOpacity) : 0;
     projLensMat.emissiveIntensity = projectorOn ? 5.5 : 0.2;
     bcLedMat.color.setHex(projectorOn ? 0x26e078 : 0xd49a1a);
     bcLedMat.emissive.setHex(projectorOn ? 0x26e078 : 0xd49a1a);
@@ -1813,12 +1775,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   };
 
   const applyQuality = (settings: GraphicsSettings, renderer: THREE.WebGLRenderer) => {
-    const showBeams = settings.volumetrics;
-    for (const bank of lightBanks) {
-      for (const bm of bank.beamMeshes) bm.visible = showBeams;
-    }
-    vaultBeam.visible = showBeams;
-    dustPoints.visible = settings.volumetrics;
+    dustPoints.visible = settings.preset !== 'low';
 
     if (!keySpotLight) return;
     if (settings.shadows === 'off') {
@@ -1858,7 +1815,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
         bank.currentIntensity = THREE.MathUtils.lerp(bank.currentIntensity, bank.targetIntensity, k11);
         const p = bank.currentIntensity;
         for (const s of bank.spotLights) s.intensity = (b === 1 ? 84 : 66) * p;
-        for (const bm of bank.beamMaterials) bm.uniforms.uOpacity.value = 0.042 * p;
         for (const dm of bank.diffuserMaterials) dm.emissiveIntensity = 0.1 + 2.7 * p;
       }
     }

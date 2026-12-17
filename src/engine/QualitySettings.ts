@@ -10,7 +10,6 @@ export interface GraphicsSettings {
   shadows: ShadowQuality;
   bloom: boolean;
   aa: AaQuality;
-  volumetrics: boolean;
   lowLatencySync: boolean;
   droneEyeLights: number; // 0 | 2
   anisotropy: number; // 2 | 4 | 8
@@ -26,7 +25,6 @@ export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, GraphicsS
     shadows: 'off',
     bloom: false,
     aa: 'off',
-    volumetrics: false,
     lowLatencySync: true,
     droneEyeLights: 0,
     anisotropy: 2,
@@ -38,7 +36,6 @@ export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, GraphicsS
     shadows: 'medium',
     bloom: true,
     aa: 'low',
-    volumetrics: true,
     lowLatencySync: true,
     droneEyeLights: 0,
     anisotropy: 4,
@@ -50,7 +47,6 @@ export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, GraphicsS
     shadows: 'high',
     bloom: true,
     aa: 'medium',
-    volumetrics: true,
     lowLatencySync: true,
     droneEyeLights: 2,
     anisotropy: 8,
@@ -62,7 +58,6 @@ export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, GraphicsS
     shadows: 'ultra',
     bloom: true,
     aa: 'medium',
-    volumetrics: true,
     lowLatencySync: true,
     droneEyeLights: 2,
     anisotropy: 8,

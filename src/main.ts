@@ -108,7 +108,6 @@ async function bootstrap() {
   const optRenderScale = document.getElementById('opt-render-scale') as HTMLSelectElement;
   const optShadows = document.getElementById('opt-shadows') as HTMLSelectElement;
   const optAa = document.getElementById('opt-aa') as HTMLSelectElement;
-  const optVolumetrics = document.getElementById('opt-volumetrics') as HTMLInputElement;
   const optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
   const optLowLatency = document.getElementById('opt-low-latency') as HTMLInputElement;
   const optMouseSens = document.getElementById('opt-mouse-sens') as HTMLInputElement;
@@ -220,7 +219,6 @@ async function bootstrap() {
     optRenderScale.value = String(activeSettings.renderScale);
     optShadows.value = activeSettings.shadows;
     optAa.value = activeSettings.aa;
-    optVolumetrics.checked = activeSettings.volumetrics;
     optBloom.checked = activeSettings.bloom;
     optLowLatency.checked = activeSettings.lowLatencySync;
     optMouseSens.value = activeSettings.mouseSensitivity.toFixed(2);
@@ -312,7 +310,6 @@ async function bootstrap() {
       renderScale: Number(optRenderScale.value) || 1.0,
       shadows: optShadows.value as ShadowQuality,
       aa: optAa.value as AaQuality,
-      volumetrics: optVolumetrics.checked,
       bloom: optBloom.checked,
       lowLatencySync: optLowLatency.checked,
       droneEyeLights: activeSettings.droneEyeLights,
@@ -323,7 +320,6 @@ async function bootstrap() {
   optRenderScale.addEventListener('change', onCustomChange);
   optShadows.addEventListener('change', onCustomChange);
   optAa.addEventListener('change', onCustomChange);
-  optVolumetrics.addEventListener('change', onCustomChange);
   optBloom.addEventListener('change', onCustomChange);
   optLowLatency.addEventListener('change', onCustomChange);
 
