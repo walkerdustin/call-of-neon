@@ -49,6 +49,12 @@ export class PlayerController {
   private readonly crouchSpeed = 2.9;
   private readonly adsSpeed = 2.95;
 
+  // Scratch objects to keep update() 100% allocation-free
+  private readonly tmpWishDir = new THREE.Vector3();
+  private readonly tmpForward = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
   private readonly audio: AudioManager;
 
   constructor(audio: AudioManager) {
@@ -112,6 +118,9 @@ export class PlayerController {
   }
 
   applyMouseDelta(dx: number, dy: number, adsAmount: number): void {
+    // Filter out rare Chromium Windows pointer-lock bogus spike events (>450px in a single event)
+    if (Math.abs(dx) > 450 || Math.abs(dy) > 450) return;
+
     const sens = THREE.MathUtils.lerp(0.0021, 0.00115, adsAmount);
     this.yaw -= dx * sens;
     const dPitch = -dy * sens;
@@ -139,10 +148,10 @@ export class PlayerController {
 
   private sampleGroundY(x: number, z: number, curFeetY: number, surfaces: WalkableSurface[]): number {
     let bestY = 0;
-    for (const s of surfaces) {
+    for (let i = 0; i < surfaces.length; i++) {
+      const s = surfaces[i];
       if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
         const sy = s.getY(x, z);
-        // Allow stepping smoothly up stairs/ramps up to +0.62m above current feet!
         if (sy <= curFeetY + 0.62 && sy > bestY) {
           bestY = sy;
         }
@@ -162,13 +171,15 @@ export class PlayerController {
   ): PlayerMoveSnapshot {
     this.timeSinceShot += dt;
 
-    this.recoilKickPitch = THREE.MathUtils.lerp(this.recoilKickPitch, 0, Math.min(1, dt * 14));
-    this.recoilKickYaw = THREE.MathUtils.lerp(this.recoilKickYaw, 0, Math.min(1, dt * 14));
-    this.recoilKickRoll = THREE.MathUtils.lerp(this.recoilKickRoll, 0, Math.min(1, dt * 13));
+    const k14 = 1 - Math.exp(-14 * dt);
+    const k13 = 1 - Math.exp(-13 * dt);
+    this.recoilKickPitch = THREE.MathUtils.lerp(this.recoilKickPitch, 0, k14);
+    this.recoilKickYaw = THREE.MathUtils.lerp(this.recoilKickYaw, 0, k14);
+    this.recoilKickRoll = THREE.MathUtils.lerp(this.recoilKickRoll, 0, k13);
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 0.095);
 
     if (this.timeSinceShot > 0.13 && this.pendingRecoveryPitch > 0.0005) {
-      const rec = this.pendingRecoveryPitch * Math.min(1, dt * 7.2);
+      const rec = this.pendingRecoveryPitch * (1 - Math.exp(-7.2 * dt));
       this.pitch = THREE.MathUtils.clamp(this.pitch - rec, -1.38, 1.38);
       this.pendingRecoveryPitch -= rec;
     }
@@ -176,7 +187,6 @@ export class PlayerController {
     let forwardIn = 0;
     let rightIn = 0;
     let sprinting = false;
-    // Hold Left/Right Ctrl to crouch (plus C toggle backup) — protected by Fullscreen Keyboard Lock & preventDefault!
     let crouching =
       this.forcedCrouch ||
       this.crouchToggled ||
@@ -209,13 +219,15 @@ export class PlayerController {
     }
 
     const targetEye = crouching ? this.crouchEyeHeight : this.standEyeHeight;
-    this.currentEyeHeight = THREE.MathUtils.lerp(this.currentEyeHeight, targetEye, Math.min(1, dt * 14));
+    this.currentEyeHeight = THREE.MathUtils.lerp(this.currentEyeHeight, targetEye, 1 - Math.exp(-16 * dt));
 
-    const wishDir = new THREE.Vector3();
-    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    wishDir.addScaledVector(forward, forwardIn).addScaledVector(right, rightIn);
-    if (wishDir.lengthSq() > 0) wishDir.normalize();
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+    this.tmpForward.set(-sinY, 0, -cosY);
+    this.tmpRight.set(cosY, 0, -sinY);
+    this.tmpWishDir.set(0, 0, 0).addScaledVector(this.tmpForward, forwardIn).addScaledVector(this.tmpRight, rightIn);
+    const hasWish = this.tmpWishDir.lengthSq() > 0;
+    if (hasWish) this.tmpWishDir.normalize();
 
     const baseSpeed = crouching
       ? this.crouchSpeed
@@ -224,21 +236,21 @@ export class PlayerController {
         : this.walkSpeed;
     const maxSpeed = THREE.MathUtils.lerp(baseSpeed, Math.min(baseSpeed, this.adsSpeed), adsAmount);
 
-    const accel = this.grounded ? 14.5 : 5.0;
-    this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, wishDir.x * maxSpeed, Math.min(1, dt * accel));
-    this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, wishDir.z * maxSpeed, Math.min(1, dt * accel));
+    // Framerate-independent crisp acceleration & fast stopping (eliminates sluggish/floaty WASD feel at 40 FPS!)
+    const accelRate = this.grounded ? (hasWish ? 18.5 : 23.0) : 5.5;
+    const accelAlpha = 1 - Math.exp(-accelRate * dt);
+    this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, this.tmpWishDir.x * maxSpeed, accelAlpha);
+    this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, this.tmpWishDir.z * maxSpeed, accelAlpha);
     this.velocity.y -= 16.0 * dt;
 
     this.moveWithCollisions(this.velocity.x * dt, 0, colliders, walkableSurfaces);
     this.moveWithCollisions(0, this.velocity.z * dt, colliders, walkableSurfaces);
 
-    // Walkable stairs & elevated catwalk vertical ground tracking!
     const groundY = this.sampleGroundY(this.position.x, this.position.z, this.feetY, walkableSurfaces);
     const wasGrounded = this.grounded;
 
     if (this.grounded && this.velocity.y <= 0 && Math.abs(groundY - this.feetY) <= 0.55) {
-      // Glide cleanly up & down stairs without bouncing!
-      this.feetY = THREE.MathUtils.lerp(this.feetY, groundY, Math.min(1, dt * 26));
+      this.feetY = THREE.MathUtils.lerp(this.feetY, groundY, 1 - Math.exp(-26 * dt));
       this.velocity.y = 0;
       this.grounded = true;
     } else {
@@ -291,13 +303,13 @@ export class PlayerController {
         this.position.z
       );
 
-      const euler = new THREE.Euler(
+      this.tmpEuler.set(
         THREE.MathUtils.clamp(this.pitch + this.recoilKickPitch + shakeY, -1.45, 1.45),
         this.yaw + this.recoilKickYaw + shakeX,
         headBobRoll + this.recoilKickRoll,
         'YXZ'
       );
-      camera.quaternion.setFromEuler(euler);
+      camera.quaternion.setFromEuler(this.tmpEuler);
     }
 
     return {
@@ -322,7 +334,8 @@ export class PlayerController {
     const lowY = Math.max(this.feetY, nextGroundY) + 0.35;
     const highY = Math.max(this.feetY, nextGroundY) + this.currentEyeHeight + 0.12;
 
-    for (const box of colliders) {
+    for (let i = 0; i < colliders.length; i++) {
+      const box = colliders[i];
       if (highY < box.min.y || lowY > box.max.y) continue;
       if (
         nextX + this.radius > box.min.x &&

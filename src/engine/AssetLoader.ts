@@ -14,8 +14,6 @@ export type PhotoscannedPropKey =
   | 'old_military_crate'
   | 'Barrel_01'
   | 'mounted_fluorescent_lights'
-  | 'flood_lights'
-  | 'modular_industrial_pipes_01'
   | 'security_camera_01'
   | 'power_box_01'
   | 'worn_metal_rack'
@@ -53,8 +51,6 @@ const SCANNED_PROP_KEYS: PhotoscannedPropKey[] = [
   'old_military_crate',
   'Barrel_01',
   'mounted_fluorescent_lights',
-  'flood_lights',
-  'modular_industrial_pipes_01',
   'security_camera_01',
   'power_box_01',
   'worn_metal_rack',
@@ -68,18 +64,19 @@ export class AssetLoader {
 
   async loadAll(
     renderer: THREE.WebGLRenderer,
-    onProgress: (ratio: number, status: string) => void
+    onProgress: (ratio: number, status: string) => void,
+    targetAnisotropy = 8
   ): Promise<LoadedAssets> {
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(targetAnisotropy, renderer.capabilities.getMaxAnisotropy());
     const allTextures: THREE.Texture[] = [];
 
     let done = 0;
     const total = 17 + SCANNED_PROP_KEYS.length;
     const step = (label: string) => {
       done++;
-      onProgress(Math.min(0.92, (done / total) * 0.92), label);
+      onProgress(Math.min(0.76, (done / total) * 0.76), label);
     };
 
     const loadTex = (url: string, isColor: boolean, repeatX = 1, repeatY = 1): Promise<THREE.Texture> =>

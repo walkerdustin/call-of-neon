@@ -146,6 +146,18 @@ export class WeaponSystem {
   private readonly shells: PooledBrassShell[] = [];
   private shellCursor = 0;
   private readonly audio: AudioManager;
+  private readonly extraTextures: THREE.Texture[] = [];
+  private readonly whiteFallbackTex: THREE.DataTexture;
+
+  // Scratch vectors/eulers for zero-allocation update() & tryFire()
+  private readonly tmpShellWp = new THREE.Vector3();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpPistolReloadPos = new THREE.Vector3();
+  private readonly tmpPistolReloadRot = new THREE.Euler();
+  private readonly tmpInspPos = new THREE.Vector3();
+  private readonly tmpInspRot = new THREE.Euler();
+  private readonly tmpStimPos = new THREE.Vector3();
+  private readonly tmpStimRot = new THREE.Euler();
 
   get ammo(): number {
     return this.pools[this.activeWeapon].ammo;
@@ -163,6 +175,11 @@ export class WeaponSystem {
     worldScene: THREE.Scene
   ) {
     this.audio = audio;
+    this.whiteFallbackTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    this.whiteFallbackTex.colorSpace = THREE.SRGBColorSpace;
+    this.whiteFallbackTex.needsUpdate = true;
+    this.extraTextures.push(this.whiteFallbackTex);
+
     this.viewmodelCamera = new THREE.PerspectiveCamera(
       54,
       window.innerWidth / window.innerHeight,
@@ -430,7 +447,9 @@ export class WeaponSystem {
       ctx.arc(0, 0, 108, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      return new THREE.CanvasTexture(c);
+      const tex = new THREE.CanvasTexture(c);
+      this.extraTextures.push(tex);
+      return tex;
     };
 
     const flameMat = new THREE.MeshBasicMaterial({
@@ -613,6 +632,42 @@ export class WeaponSystem {
     this.fovKick = -3.8;
   }
 
+  getTextures(): THREE.Texture[] {
+    return this.extraTextures;
+  }
+
+  /**
+   * Temporarily reveals BOTH rifle & pistol rigs, BOTH muzzle flashes, the stim injector,
+   * and a brass shell casing so every viewmodel shader & texture is uploaded and compiled BEFORE play!
+   */
+  setWarmupVisible(active: boolean): void {
+    if (active) {
+      this.m4Group.visible = true;
+      this.pistolGroup.visible = true;
+      this.muzzleFlashMesh.visible = true;
+      this.pistolFlashMesh.visible = true;
+      this.stimInjectorMesh.visible = true;
+      this.stimInjectorMesh.position.set(-0.1, -0.1, -0.26);
+      if (this.shells[0]) {
+        this.shells[0].mesh.visible = true;
+        this.shells[0].mesh.position.set(0.08, -0.05, -0.28);
+      }
+      this.muzzleVmLight.intensity = 4.0;
+      this.muzzleWorldLight.intensity = 8.0;
+    } else {
+      this.m4Group.visible = this.activeWeapon === 'rifle';
+      this.pistolGroup.visible = this.activeWeapon === 'pistol';
+      this.muzzleFlashMesh.visible = false;
+      this.pistolFlashMesh.visible = false;
+      this.stimInjectorMesh.visible = false;
+      if (this.shells[0]) {
+        this.shells[0].mesh.visible = false;
+      }
+      this.muzzleVmLight.intensity = 0;
+      this.muzzleWorldLight.intensity = 0;
+    }
+  }
+
   /** REAL PLAYABLE VICTORY REWARD: Unlocks & equips gleaming 24K Black Ops Gold Mastery Camo on M4A1 & STRIFE-9! */
   equipGoldMasteryCamo(): void {
     this.goldMasteryUnlocked = true;
@@ -626,15 +681,16 @@ export class WeaponSystem {
           return;
         }
         if (nm.includes('m4_d') || nm.includes('slide') || nm.includes('barrel')) {
-          // Clear dark charcoal diffuse map while preserving 2K normalMap engravings -> mirror-like 24K anodized Gold!
-          m.map = null;
+          // Swap diffuse map to pre-uploaded 1x1 white texture instead of null so #define USE_MAP stays intact -> ZERO shader recompile stutter!
+          if (m.map) {
+            m.map = this.whiteFallbackTex;
+          }
           m.color.setHex(0xffcb3c);
           m.metalness = 0.96;
           m.roughness = 0.17;
           m.emissive.setHex(0x3a2604);
           m.emissiveIntensity = 0.28;
           m.envMapIntensity = 1.85;
-          m.needsUpdate = true;
         }
       });
     };
@@ -818,13 +874,12 @@ export class WeaponSystem {
     this.shellCursor = (this.shellCursor + 1) % this.shells.length;
 
     const anchor = isRifle ? this.rifleEjectAnchor : this.pistolEjectAnchor;
-    const wp = new THREE.Vector3();
-    anchor.getWorldPosition(wp);
-    this.viewmodelCamera.worldToLocal(wp);
+    anchor.getWorldPosition(this.tmpShellWp);
+    this.viewmodelCamera.worldToLocal(this.tmpShellWp);
 
     slot.active = true;
     slot.life = 0.45;
-    slot.mesh.position.copy(wp);
+    slot.mesh.position.copy(this.tmpShellWp);
     slot.mesh.scale.set(
       isRifle ? 0.0044 : 0.0038,
       isRifle ? 0.0044 : 0.0038,
@@ -911,45 +966,56 @@ export class WeaponSystem {
       this.wasAiming = wantAds;
     }
 
+    // Sub-step stiff ADS & recoil springs at <= 1/120s so 30-40 FPS never oscillates or feels sluggish!
     const adsStiff = this.activeWeapon === 'pistol' ? 560 : 440;
     const adsDamp = this.activeWeapon === 'pistol' ? 46 : 40;
     const adsTarget = wantAds ? 1 : 0;
-    this.adsVel += ((adsTarget - this.adsAmount) * adsStiff - this.adsVel * adsDamp) * dt;
-    this.adsAmount = THREE.MathUtils.clamp(this.adsAmount + this.adsVel * dt, 0, 1);
+    const subSteps = Math.max(1, Math.min(6, Math.ceil(dt * 120)));
+    const subDt = dt / subSteps;
+    for (let s = 0; s < subSteps; s++) {
+      this.adsVel += ((adsTarget - this.adsAmount) * adsStiff - this.adsVel * adsDamp) * subDt;
+      this.adsAmount = THREE.MathUtils.clamp(this.adsAmount + this.adsVel * subDt, 0, 1);
+
+      this.recoilZVel += (-this.recoilZ * 320 - this.recoilZVel * 24) * subDt;
+      this.recoilZ = THREE.MathUtils.clamp(this.recoilZ + this.recoilZVel * subDt, -0.02, 0.13);
+
+      this.recoilPitchVel += (-this.recoilPitch * 235 - this.recoilPitchVel * 19) * subDt;
+      this.recoilPitch = THREE.MathUtils.clamp(this.recoilPitch + this.recoilPitchVel * subDt, -0.06, 0.34);
+
+      this.recoilYawVel += (-this.recoilYaw * 240 - this.recoilYawVel * 20) * subDt;
+      this.recoilYaw += this.recoilYawVel * subDt;
+
+      this.recoilRollVel += (-this.recoilRoll * 225 - this.recoilRollVel * 18) * subDt;
+      this.recoilRoll += this.recoilRollVel * subDt;
+    }
 
     const sprintTarget =
       !this.cutsceneMode && opts.sprinting && !wantAds && !this.isReloading && !opts.crouching ? 1 : 0;
-    this.sprintAmount = THREE.MathUtils.lerp(this.sprintAmount, sprintTarget, Math.min(1, dt * 10));
-    this.crouchAmount = THREE.MathUtils.lerp(this.crouchAmount, opts.crouching ? 1 : 0, Math.min(1, dt * 11));
+    this.sprintAmount = THREE.MathUtils.lerp(this.sprintAmount, sprintTarget, 1 - Math.exp(-10 * dt));
+    this.crouchAmount = THREE.MathUtils.lerp(this.crouchAmount, opts.crouching ? 1 : 0, 1 - Math.exp(-11 * dt));
 
-    this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, Math.min(1, dt * 18));
+    const k18 = 1 - Math.exp(-18 * dt);
+    this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, k18);
     if (!this.cutsceneMode) {
       const adsFov = this.activeWeapon === 'rifle' ? 54 : 62;
       const targetWorldFov =
         THREE.MathUtils.lerp(76, adsFov, this.adsAmount) + this.sprintAmount * 4.5 - this.fovKick;
-      worldCamera.fov = THREE.MathUtils.lerp(worldCamera.fov, targetWorldFov, Math.min(1, dt * 18));
-      worldCamera.updateProjectionMatrix();
+      const nextWorldFov = THREE.MathUtils.lerp(worldCamera.fov, targetWorldFov, k18);
+      if (Math.abs(nextWorldFov - worldCamera.fov) > 0.005) {
+        worldCamera.fov = nextWorldFov;
+        worldCamera.updateProjectionMatrix();
+      }
     }
     const targetVmFov = THREE.MathUtils.lerp(54, this.activeWeapon === 'rifle' ? 44 : 48, this.adsAmount);
-    this.viewmodelCamera.fov = THREE.MathUtils.lerp(this.viewmodelCamera.fov, targetVmFov, Math.min(1, dt * 18));
-    this.viewmodelCamera.updateProjectionMatrix();
+    const nextVmFov = THREE.MathUtils.lerp(this.viewmodelCamera.fov, targetVmFov, k18);
+    if (Math.abs(nextVmFov - this.viewmodelCamera.fov) > 0.005) {
+      this.viewmodelCamera.fov = nextVmFov;
+      this.viewmodelCamera.updateProjectionMatrix();
+    }
 
     this.holoMat.uniforms.uTime.value = time;
     this.holoMat.uniforms.uAdsFactor.value = this.adsAmount;
     this.holoMat.uniforms.uPower.value = this.opticPower;
-
-    // Multi-axis recoil springs
-    this.recoilZVel += (-this.recoilZ * 320 - this.recoilZVel * 24) * dt;
-    this.recoilZ = THREE.MathUtils.clamp(this.recoilZ + this.recoilZVel * dt, -0.02, 0.13);
-
-    this.recoilPitchVel += (-this.recoilPitch * 235 - this.recoilPitchVel * 19) * dt;
-    this.recoilPitch = THREE.MathUtils.clamp(this.recoilPitch + this.recoilPitchVel * dt, -0.06, 0.34);
-
-    this.recoilYawVel += (-this.recoilYaw * 240 - this.recoilYawVel * 20) * dt;
-    this.recoilYaw += this.recoilYawVel * dt;
-
-    this.recoilRollVel += (-this.recoilRoll * 225 - this.recoilRollVel * 18) * dt;
-    this.recoilRoll += this.recoilRollVel * dt;
 
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
@@ -965,13 +1031,14 @@ export class WeaponSystem {
       }
     }
 
-    this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, dt * 11));
-    this.swayY = THREE.MathUtils.lerp(this.swayY, 0, Math.min(1, dt * 11));
+    const k11 = 1 - Math.exp(-11 * dt);
+    this.swayX = THREE.MathUtils.lerp(this.swayX, 0, k11);
+    this.swayY = THREE.MathUtils.lerp(this.swayY, 0, k11);
 
     this.walkBlend = THREE.MathUtils.lerp(
       this.walkBlend,
       opts.grounded ? opts.moveSpeedRatio : 0,
-      Math.min(1, dt * 10)
+      1 - Math.exp(-10 * dt)
     );
     this.walkPhase = opts.walkPhase;
     const bobScale = THREE.MathUtils.lerp(1.0, 0.10, this.adsAmount) * this.walkBlend;
@@ -985,8 +1052,8 @@ export class WeaponSystem {
     const breathX = Math.cos(time * 0.95) * 0.0012 * breathScale;
 
     // Reload Foley & Pistol procedural tactical mag swap
-    let pistolReloadPos = new THREE.Vector3();
-    let pistolReloadRot = new THREE.Euler();
+    const pistolReloadPos = this.tmpPistolReloadPos.set(0, 0, 0);
+    const pistolReloadRot = this.tmpPistolReloadRot.set(0, 0, 0);
     if (this.isReloading) {
       this.reloadTimer += dt;
       const p = Math.min(1, this.reloadTimer / this.reloadDuration);
@@ -1045,7 +1112,7 @@ export class WeaponSystem {
       const adsP = this.activeWeapon === 'rifle' ? this.rifleAdsPos : this.pistolAdsPos;
       const adsR = this.activeWeapon === 'rifle' ? this.rifleAdsRot : this.pistolAdsRot;
 
-      const pos = hipP.clone().lerp(adsP, this.adsAmount);
+      const pos = this.tmpPos.copy(hipP).lerp(adsP, this.adsAmount);
       const rotX = THREE.MathUtils.lerp(hipR.x, adsR.x, this.adsAmount);
       const rotY = THREE.MathUtils.lerp(hipR.y, adsR.y, this.adsAmount);
       const rotZ = THREE.MathUtils.lerp(hipR.z, adsR.z, this.adsAmount);
@@ -1063,8 +1130,8 @@ export class WeaponSystem {
       const crouchRoll = crouchHip * 0.09;
       pos.y -= crouchHip * 0.012;
 
-      let inspPos = new THREE.Vector3();
-      let inspRot = new THREE.Euler();
+      const inspPos = this.tmpInspPos.set(0, 0, 0);
+      const inspRot = this.tmpInspRot.set(0, 0, 0);
       if (this.isInspecting) {
         this.inspectTimer += dt;
         const p = this.inspectTimer / this.inspectDuration;
@@ -1081,8 +1148,8 @@ export class WeaponSystem {
       }
 
       // Black Ops 4 Stim Shot combat injection choreography (tucks rifle right/down & jabs glowing green stim!)
-      let stimPos = new THREE.Vector3();
-      let stimRot = new THREE.Euler();
+      const stimPos = this.tmpStimPos.set(0, 0, 0);
+      const stimRot = this.tmpStimRot.set(0, 0, 0);
       if (this.stimAnimTimer > 0) {
         this.stimAnimTimer = Math.max(0, this.stimAnimTimer - dt);
         const p = 1 - this.stimAnimTimer / this.stimAnimDuration;

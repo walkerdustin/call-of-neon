@@ -45,6 +45,7 @@ export class AudioManager {
   private ambientSource: AudioBufferSourceNode | null = null;
   private activeCutsceneNodes: AudioBufferSourceNode[] = [];
   private loaded = false;
+  private readonly tmpDelta = new THREE.Vector3();
 
   async initAndLoad(): Promise<void> {
     if (this.loaded) return;
@@ -172,10 +173,10 @@ export class AudioManager {
     const buf = this.buffers.get(key);
     if (!buf) return;
 
-    const delta = sourcePos.clone().sub(listenerPos);
-    const dist = Math.max(1.5, delta.length());
+    this.tmpDelta.subVectors(sourcePos, listenerPos);
+    const dist = Math.max(1.5, this.tmpDelta.length());
     const atten = Math.min(1, 7.5 / (dist * 0.65 + 2.5));
-    const pan = THREE.MathUtils.clamp(delta.normalize().dot(listenerRight), -0.9, 0.9);
+    const pan = THREE.MathUtils.clamp(this.tmpDelta.divideScalar(dist).dot(listenerRight), -0.9, 0.9);
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;

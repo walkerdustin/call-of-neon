@@ -14,6 +14,7 @@ import {
   VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import type { GraphicsSettings } from './QualitySettings';
 
 class ViewmodelRenderPass extends Pass {
   private readonly vmScene: THREE.Scene;
@@ -42,9 +43,17 @@ class ViewmodelRenderPass extends Pass {
 export class PostFXPipeline {
   readonly composer: EffectComposer;
   readonly bloom: BloomEffect;
-  readonly chromatic: ChromaticAberrationEffect;
-  readonly vignette: VignetteEffect;
+  readonly chromaticBloom: ChromaticAberrationEffect;
+  readonly chromaticFast: ChromaticAberrationEffect;
+  readonly vignetteBloom: VignetteEffect;
+  readonly vignetteFast: VignetteEffect;
+
   private readonly n8ao: N8AOPostPass;
+  private readonly bloomColorPass: EffectPass;
+  private readonly fastColorPass: EffectPass;
+  private readonly smaaLowPass: EffectPass;
+  private readonly smaaMedPass: EffectPass;
+  private readonly renderer: THREE.WebGLRenderer;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -53,16 +62,18 @@ export class PostFXPipeline {
     vmScene: THREE.Scene,
     vmCamera: THREE.PerspectiveCamera
   ) {
-    // multisampling: 0 avoids double-paying MSAA + SMAA on GTX 1070 (~2.2x faster!)
+    this.renderer = renderer;
+
     this.composer = new EffectComposer(renderer, {
       frameBufferType: THREE.HalfFloatType,
       multisampling: 0,
     });
+    // Manage renderToScreen explicitly so toggling passes at runtime NEVER yields a black screen!
+    this.composer.autoRenderToScreen = false;
 
     const renderPass = new RenderPass(worldScene, worldCamera);
     this.composer.addPass(renderPass);
 
-    // Half-res denoised N8AO sized in EXACT WebGL drawing-buffer pixels (matches EffectComposer DPR!)
     const drawingSize = renderer.getDrawingBufferSize(new THREE.Vector2());
     this.n8ao = new N8AOPostPass(
       worldScene,
@@ -74,16 +85,15 @@ export class PostFXPipeline {
     this.n8ao.configuration.distanceFalloff = 0.85;
     this.n8ao.configuration.intensity = 2.6;
     this.n8ao.configuration.halfRes = true;
-    this.n8ao.configuration.aoSamples = 8;
-    this.n8ao.configuration.denoiseSamples = 4;
+    this.n8ao.configuration.aoSamples = 6;
+    this.n8ao.configuration.denoiseSamples = 3;
     this.n8ao.configuration.denoiseRadius = 6;
     this.composer.addPass(this.n8ao);
 
-    // Dedicated FPS Weapon + Arms pass (zero wall clipping, zero AO halo!)
     const vmPass = new ViewmodelRenderPass(vmScene, vmCamera);
     this.composer.addPass(vmPass);
 
-    // Grounded military selective bloom (only hot muzzle flash, reticle dot, drone eye & lights bloom)
+    // Pre-built Bloom + Color pass (Medium / High / Ultra)
     this.bloom = new BloomEffect({
       blendFunction: BlendFunction.ADD,
       mipmapBlur: true,
@@ -92,57 +102,154 @@ export class PostFXPipeline {
       intensity: 0.52,
       radius: 0.54,
     });
-
-    this.chromatic = new ChromaticAberrationEffect({
+    this.chromaticBloom = new ChromaticAberrationEffect({
       offset: new THREE.Vector2(0.00025, 0.00015),
       radialModulation: true,
       modulationOffset: 0.35,
     });
-
-    this.vignette = new VignetteEffect({
+    this.vignetteBloom = new VignetteEffect({
       eskil: false,
       offset: 0.24,
       darkness: 0.52,
     });
-
-    const toneMapping = new ToneMappingEffect({
+    const toneMappingBloom = new ToneMappingEffect({
       mode: ToneMappingMode.ACES_FILMIC,
     });
-
-    const smaa = new SMAAEffect({
-      preset: SMAAPreset.MEDIUM,
-    });
-
-    // Separate convolution passes cleanly
-    const colorPass = new EffectPass(
+    this.bloomColorPass = new EffectPass(
       worldCamera,
       this.bloom,
-      this.chromatic,
-      this.vignette,
-      toneMapping
+      this.chromaticBloom,
+      this.vignetteBloom,
+      toneMappingBloom
     );
-    this.composer.addPass(colorPass);
+    this.composer.addPass(this.bloomColorPass);
 
-    const aaPass = new EffectPass(worldCamera, smaa);
-    this.composer.addPass(aaPass);
+    // Pre-built Fast Color pass (NO Bloom mipmap passes -> huge fill-rate savings on Low / Bloom OFF!)
+    this.chromaticFast = new ChromaticAberrationEffect({
+      offset: new THREE.Vector2(0.00025, 0.00015),
+      radialModulation: true,
+      modulationOffset: 0.35,
+    });
+    this.vignetteFast = new VignetteEffect({
+      eskil: false,
+      offset: 0.24,
+      darkness: 0.52,
+    });
+    const toneMappingFast = new ToneMappingEffect({
+      mode: ToneMappingMode.ACES_FILMIC,
+    });
+    this.fastColorPass = new EffectPass(
+      worldCamera,
+      this.chromaticFast,
+      this.vignetteFast,
+      toneMappingFast
+    );
+    this.fastColorPass.enabled = false;
+    this.composer.addPass(this.fastColorPass);
+
+    // Pre-built SMAA Low & Medium passes (toggled cleanly at runtime with ZERO shader stutter!)
+    this.smaaLowPass = new EffectPass(
+      worldCamera,
+      new SMAAEffect({ preset: SMAAPreset.LOW })
+    );
+    this.smaaLowPass.enabled = false;
+    this.composer.addPass(this.smaaLowPass);
+
+    this.smaaMedPass = new EffectPass(
+      worldCamera,
+      new SMAAEffect({ preset: SMAAPreset.MEDIUM })
+    );
+    this.composer.addPass(this.smaaMedPass);
+
+    this.syncRenderToScreen();
+  }
+
+  private syncRenderToScreen(): void {
+    let lastEnabled: Pass | null = null;
+    for (const p of this.composer.passes) {
+      p.renderToScreen = false;
+      if (p.enabled) lastEnabled = p;
+    }
+    if (lastEnabled) {
+      lastEnabled.renderToScreen = true;
+    }
+  }
+
+  applyQuality(settings: GraphicsSettings): void {
+    // 1. N8AO Ambient Occlusion
+    if (settings.ao === 'off') {
+      this.n8ao.enabled = false;
+    } else if (settings.ao === 'fast') {
+      this.n8ao.enabled = true;
+      this.n8ao.configuration.halfRes = true;
+      this.n8ao.configuration.aoSamples = 6;
+      this.n8ao.configuration.denoiseSamples = 3;
+      this.n8ao.configuration.denoiseRadius = 5;
+    } else {
+      this.n8ao.enabled = true;
+      this.n8ao.configuration.halfRes = true;
+      this.n8ao.configuration.aoSamples = 8;
+      this.n8ao.configuration.denoiseSamples = 4;
+      this.n8ao.configuration.denoiseRadius = 6;
+    }
+
+    // 2. Bloom vs Fast Color Pass
+    this.bloomColorPass.enabled = settings.bloom;
+    this.fastColorPass.enabled = !settings.bloom;
+
+    // 3. Anti-Aliasing (SMAA Off / Low / Medium)
+    this.smaaLowPass.enabled = settings.aa === 'low';
+    this.smaaMedPass.enabled = settings.aa === 'medium';
+
+    this.syncRenderToScreen();
+  }
+
+  /**
+   * Renders one warmup frame through every pass variant during startup loading
+   * so toggling quality presets mid-game NEVER stalls the GPU with shader compilation!
+   */
+  warmupAllPasses(activeSettings: GraphicsSettings): void {
+    // Variant A: N8AO + Bloom + SMAA Medium
+    this.n8ao.enabled = true;
+    this.bloomColorPass.enabled = true;
+    this.fastColorPass.enabled = false;
+    this.smaaLowPass.enabled = false;
+    this.smaaMedPass.enabled = true;
+    this.syncRenderToScreen();
+    this.composer.render(0.016);
+
+    // Variant B: Fast Color (No Bloom) + SMAA Low
+    this.n8ao.enabled = false;
+    this.bloomColorPass.enabled = false;
+    this.fastColorPass.enabled = true;
+    this.smaaLowPass.enabled = true;
+    this.smaaMedPass.enabled = false;
+    this.syncRenderToScreen();
+    this.composer.render(0.016);
+
+    // Restore user's active quality settings
+    this.applyQuality(activeSettings);
   }
 
   setSize(width: number, height: number): void {
-    // EffectComposer.setSize automatically updates renderer AND calls pass.setSize(drawingBufferWidth, drawingBufferHeight)
-    // on EVERY pass (including N8AOPostPass) — never overwrite n8ao with unscaled CSS pixels!
     this.composer.setSize(width, height);
   }
 
   setChromaticPulse(amount: number): void {
     const base = 0.00025 + amount * 0.0045;
-    this.chromatic.offset.set(base, base * 0.65);
+    this.chromaticBloom.offset.set(base, base * 0.65);
+    this.chromaticFast.offset.set(base, base * 0.65);
   }
 
   setVignetteDarkness(darkness: number): void {
-    this.vignette.darkness = darkness;
+    this.vignetteBloom.darkness = darkness;
+    this.vignetteFast.darkness = darkness;
   }
 
-  render(dt: number): void {
+  render(dt: number, flushGpu = false): void {
     this.composer.render(dt);
+    if (flushGpu) {
+      this.renderer.getContext().flush();
+    }
   }
 }

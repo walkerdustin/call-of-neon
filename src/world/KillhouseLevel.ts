@@ -1,11 +1,18 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { LoadedAssets, PhotoscannedPropKey } from '../engine/AssetLoader';
+import type { GraphicsSettings } from '../engine/QualitySettings';
 import type { WalkableSurface } from '../player/PlayerController';
 import { createVolumetricBeamMaterial } from '../shaders/VolumetricBeamMaterial';
 
+export interface ShootableEntry {
+  obj: THREE.Object3D;
+  box: THREE.Box3;
+}
+
 export interface FloodlightBank {
   spotLights: THREE.SpotLight[];
-  fillLights: THREE.PointLight[];
+  beamMeshes: THREE.Mesh[];
   beamMaterials: THREE.ShaderMaterial[];
   diffuserMaterials: THREE.MeshStandardMaterial[];
   targetIntensity: number;
@@ -31,8 +38,9 @@ export interface KillhouseData {
   group: THREE.Group;
   colliders: THREE.Box3[];
   walkableSurfaces: WalkableSurface[];
-  losMeshes: THREE.Object3D[];
-  shootableMeshes: THREE.Object3D[];
+  losBoxes: THREE.Box3[];
+  shootableEntries: ShootableEntry[];
+  extraTextures: THREE.Texture[];
   droneHatches: THREE.Vector3[];
   ammoStationPos: THREE.Vector3;
   objectiveTerminals: ObjectiveTerminal[];
@@ -47,6 +55,8 @@ export interface KillhouseData {
   setC4ChargeState: (visible: boolean, slapProgress: number, ledOn: boolean) => void;
   updateBreachDoorBlast: (tSinceBlast: number) => void;
   setExtractionOpen: (open: boolean) => void;
+  setWarmupVisible: (active: boolean) => void;
+  applyQuality: (settings: GraphicsSettings, renderer: THREE.WebGLRenderer) => void;
 }
 
 function makeFacilitySignTexture(title: string, subtitle: string, accentHex = '#c83434'): THREE.CanvasTexture {
@@ -155,12 +165,101 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   const group = new THREE.Group();
   const colliders: THREE.Box3[] = [];
   const walkableSurfaces: WalkableSurface[] = [];
-  const losMeshes: THREE.Object3D[] = [];
-  const shootableMeshes: THREE.Object3D[] = [];
+  const losBoxes: THREE.Box3[] = [];
+  const shootableEntries: ShootableEntry[] = [];
+  const extraTextures: THREE.Texture[] = [];
   const droneHatches: THREE.Vector3[] = [];
   const objectiveTerminals: ObjectiveTerminal[] = [];
   const lightBanks: FloodlightBank[] = [];
   const minimapRects: MinimapRect[] = [];
+
+  const trackTex = <T extends THREE.Texture>(tex: T): T => {
+    extraTextures.push(tex);
+    return tex;
+  };
+
+  // Static geometry batcher: merges ~180+ individual static boxes/planes/cylinders by (material, castShadow) into ~14 draw calls!
+  const staticBuckets = new Map<
+    string,
+    { mat: THREE.Material; castShadow: boolean; receiveShadow: boolean; shootable: boolean; geos: THREE.BufferGeometry[] }
+  >();
+  const batchPos = new THREE.Vector3();
+  const batchQuat = new THREE.Quaternion();
+  const batchEuler = new THREE.Euler();
+  const batchScale = new THREE.Vector3(1, 1, 1);
+  const batchMat4 = new THREE.Matrix4();
+
+  const enqueueStaticGeo = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    castShadow: boolean,
+    receiveShadow: boolean,
+    shootable: boolean
+  ) => {
+    const key = `${mat.uuid}|${castShadow ? 1 : 0}|${receiveShadow ? 1 : 0}|${shootable ? 1 : 0}`;
+    let bucket = staticBuckets.get(key);
+    if (!bucket) {
+      bucket = { mat, castShadow, receiveShadow, shootable, geos: [] };
+      staticBuckets.set(key, bucket);
+    }
+    bucket.geos.push(geo);
+  };
+
+  // Per-prototype sub-mesh merger: collapses multi-primitive GLTF props (e.g. 14-mesh fluorescent lights,
+  // 5-mesh ammo boxes/crates, 10-mesh ceiling hatches) into 1-2 meshes per prop while PRESERVING full
+  // per-prop frustum culling so off-screen high-poly props cost ZERO triangles!
+  const optimizedProtoCache = new Map<THREE.Object3D, THREE.Group>();
+  const getOptimizedPrototype = (srcRoot: THREE.Object3D, envIntensity?: number): THREE.Group => {
+    const cached = optimizedProtoCache.get(srcRoot);
+    if (cached) return cached;
+
+    srcRoot.updateMatrixWorld(true);
+    const invRoot = srcRoot.matrixWorld.clone().invert();
+    const rel = new THREE.Matrix4();
+    const matBuckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const out = new THREE.Group();
+
+    srcRoot.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !o.geometry || !o.material || Array.isArray(o.material)) return;
+      const std = o.material as THREE.MeshStandardMaterial;
+      if (envIntensity !== undefined && std.envMapIntensity !== undefined) {
+        std.envMapIntensity = envIntensity;
+      }
+      rel.multiplyMatrices(invRoot, o.matrixWorld);
+      let g = o.geometry.clone();
+      if (g.index) g = g.toNonIndexed();
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+          g.deleteAttribute(attrName);
+        }
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      g.applyMatrix4(rel);
+      let list = matBuckets.get(o.material);
+      if (!list) {
+        list = [];
+        matBuckets.set(o.material, list);
+      }
+      list.push(g);
+    });
+
+    for (const [mat, geos] of matBuckets.entries()) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (geos.length > 1) {
+        for (const g of geos) g.dispose();
+      }
+      if (merged) {
+        merged.computeBoundingBox();
+        merged.computeBoundingSphere();
+        out.add(new THREE.Mesh(merged, mat));
+      }
+    }
+    optimizedProtoCache.set(srcRoot, out);
+    return out;
+  };
 
   const H = 7.6;
 
@@ -279,7 +378,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   });
 
   const hazardMat = new THREE.MeshStandardMaterial({
-    map: makeHazardStripeTexture(),
+    map: trackTex(makeHazardStripeTexture()),
     roughness: 0.62,
     metalness: 0.12,
   });
@@ -319,25 +418,24 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       rotZ?: number;
       minimap?: MinimapRect['kind'];
     }
-  ): THREE.Mesh => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    mesh.position.set(x, y, z);
-    if (opts?.rotY) mesh.rotation.y = opts.rotY;
-    if (opts?.rotX) mesh.rotation.x = opts.rotX;
-    if (opts?.rotZ) mesh.rotation.z = opts.rotZ;
-    mesh.castShadow = opts?.castShadow ?? false;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    shootableMeshes.push(mesh);
-    if (opts?.los !== false) losMeshes.push(mesh);
-    if (opts?.collide) {
-      mesh.updateMatrixWorld(true);
-      colliders.push(new THREE.Box3().setFromObject(mesh));
+  ): void => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    batchPos.set(x, y, z);
+    batchEuler.set(opts?.rotX ?? 0, opts?.rotY ?? 0, opts?.rotZ ?? 0);
+    batchQuat.setFromEuler(batchEuler);
+    batchMat4.compose(batchPos, batchQuat, batchScale);
+    geo.applyMatrix4(batchMat4);
+
+    if (opts?.collide || opts?.los !== false) {
+      geo.computeBoundingBox();
+      const box = geo.boundingBox!.clone();
+      if (opts?.los !== false) losBoxes.push(box);
+      if (opts?.collide) colliders.push(box);
     }
     if (opts?.minimap) {
       minimapRects.push({ x, z, w, d, kind: opts.minimap });
     }
-    return mesh;
+    enqueueStaticGeo(geo, mat, opts?.castShadow ?? false, true, true);
   };
 
   /**
@@ -354,7 +452,8 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     scale = 1.0,
     opts?: { collide?: boolean; los?: boolean; castShadow?: boolean; sinkMm?: number; minimap?: MinimapRect['kind'] }
   ): { root: THREE.Object3D; box: THREE.Box3 } => {
-    const clone = assets.models.scannedProps[key].scene.clone(true);
+    const proto = getOptimizedPrototype(assets.models.scannedProps[key].scene, 0.65);
+    const clone = proto.clone(true);
     clone.position.set(x, targetSurfaceY, z);
     clone.rotation.set(0, rotY, 0);
     clone.scale.setScalar(scale);
@@ -363,13 +462,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       if (o instanceof THREE.Mesh) {
         o.castShadow = opts?.castShadow ?? false;
         o.receiveShadow = true;
-        if (o.material) {
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          for (const m of mats) {
-            const std = m as THREE.MeshStandardMaterial;
-            if (std.envMapIntensity !== undefined) std.envMapIntensity = 0.65;
-          }
-        }
       }
     });
 
@@ -381,8 +473,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     clone.updateMatrixWorld(true);
 
     const finalBox = new THREE.Box3().setFromObject(clone);
-    shootableMeshes.push(clone);
-    if (opts?.los) losMeshes.push(clone);
+    clone.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
+    shootableEntries.push({ obj: clone, box: finalBox });
+    if (opts?.los) losBoxes.push(finalBox);
     if (opts?.collide) {
       // Slightly trim horizontal padding for smooth player sliding around cover
       const colBox = finalBox.clone().expandByScalar(-0.04);
@@ -405,10 +501,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(-0.5, 0, -0.25);
   floorMesh.receiveShadow = true;
+  floorMesh.updateMatrixWorld(true);
+  floorMesh.matrixAutoUpdate = false;
   group.add(floorMesh);
-  shootableMeshes.push(floorMesh);
+  shootableEntries.push({ obj: floorMesh, box: new THREE.Box3().setFromObject(floorMesh).expandByScalar(0.05) });
 
-  // Subtle recessed concrete expansion joints with polygonOffset -> ZERO flicker at any distance!
+  // Subtle recessed concrete expansion joints (batched into 1 draw call!)
   const jointMat = new THREE.MeshStandardMaterial({
     color: 0x3b3a38,
     roughness: 0.95,
@@ -418,30 +516,29 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     polygonOffsetUnits: -2,
   });
   for (const jz of [-10, -5, 0, 5, 9.5]) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(22, 0.04), jointMat);
-    line.rotation.x = -Math.PI / 2;
-    line.position.set(-0.5, 0.007, jz);
-    group.add(line);
+    const geo = new THREE.PlaneGeometry(22, 0.04);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(-0.5, 0.007, jz);
+    enqueueStaticGeo(geo, jointMat, false, false, false);
   }
   for (const jx of [-8, -4, 0, 4, 8]) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 27), jointMat);
-    line.rotation.x = -Math.PI / 2;
-    line.position.set(jx, 0.009, -0.5);
-    group.add(line);
+    const geo = new THREE.PlaneGeometry(0.04, 27);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(jx, 0.009, -0.5);
+    enqueueStaticGeo(geo, jointMat, false, false, false);
   }
 
-  // Heavy tactical rubber floor mats in Staging Vestibule & Ammo Resupply Bay
-  const stagingMat = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.024, 3.6), rubberMat);
-  stagingMat.position.set(0, 0.012, 10.6);
-  stagingMat.receiveShadow = true;
-  group.add(stagingMat);
+  // Heavy tactical rubber floor mats in Staging Vestibule & Ammo Resupply Bay (batched!)
+  {
+    const g1 = new THREE.BoxGeometry(6.4, 0.024, 3.6);
+    g1.translate(0, 0.012, 10.6);
+    enqueueStaticGeo(g1, rubberMat, false, true, false);
+    const g2 = new THREE.BoxGeometry(3.4, 0.024, 5.4);
+    g2.translate(-9.7, 0.012, 4.0);
+    enqueueStaticGeo(g2, rubberMat, false, true, false);
+  }
 
-  const ammoBayMat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.024, 5.4), rubberMat);
-  ammoBayMat.position.set(-9.7, 0.012, 4.0);
-  ammoBayMat.receiveShadow = true;
-  group.add(ammoBayMat);
-
-  // Painted yellow tactical boundary strips & floor stencils (polygonOffset prevents ALL Z-fighting!)
+  // Painted yellow tactical boundary strips & floor stencils (batched!)
   const yellowPaintMat = new THREE.MeshStandardMaterial({
     color: 0xd09a20,
     roughness: 0.78,
@@ -451,21 +548,23 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     polygonOffsetUnits: -3,
   });
   for (const sz of [7.8, -11.5]) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 0.14), yellowPaintMat);
-    strip.rotation.x = -Math.PI / 2;
-    strip.position.set(0, 0.012, sz);
-    group.add(strip);
+    const geo = new THREE.PlaneGeometry(14.0, 0.14);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, 0.012, sz);
+    enqueueStaticGeo(geo, yellowPaintMat, false, false, false);
   }
-  const ammoLine = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 5.4), yellowPaintMat);
-  ammoLine.rotation.x = -Math.PI / 2;
-  ammoLine.position.set(-7.9, 0.012, 4.0);
-  group.add(ammoLine);
+  {
+    const geo = new THREE.PlaneGeometry(0.16, 5.4);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(-7.9, 0.012, 4.0);
+    enqueueStaticGeo(geo, yellowPaintMat, false, false, false);
+  }
 
   const addFloorDecal = (label: string, x: number, z: number, rotY = 0, w = 5.4, accent?: string) => {
     const d = new THREE.Mesh(
       new THREE.PlaneGeometry(w, w * 0.185),
       new THREE.MeshBasicMaterial({
-        map: makeFloorDecalTexture(label, accent),
+        map: trackTex(makeFloorDecalTexture(label, accent)),
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
@@ -476,6 +575,8 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     d.rotation.x = -Math.PI / 2;
     d.rotation.z = rotY;
     d.position.set(x, 0.014, z);
+    d.updateMatrix();
+    d.matrixAutoUpdate = false;
     group.add(d);
   };
   addFloorDecal('LIVE LINE // BREACH', 0, 7.2, 0, 5.8);
@@ -568,7 +669,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   const extSign = new THREE.Mesh(
     new THREE.PlaneGeometry(2.8, 0.62),
     new THREE.MeshStandardMaterial({
-      map: makeFacilitySignTexture('SECTOR 04 // BREACH', 'HOSTILE DRONES DETECTED INSIDE', '#c83434'),
+      map: trackTex(makeFacilitySignTexture('SECTOR 04 // BREACH', 'HOSTILE DRONES DETECTED INSIDE', '#c83434')),
       roughness: 0.42,
       polygonOffset: true,
       polygonOffsetFactor: -4,
@@ -578,12 +679,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   extSign.position.set(0, 3.16, 13.94);
   group.add(extSign);
 
-  const extLight = new THREE.PointLight(0xffcb8c, 11.0, 12.0, 1.5);
-  extLight.position.set(-0.6, 3.25, 15.8);
+  const extLight = new THREE.PointLight(0xffcb8c, 12.0, 14.0, 1.5);
+  extLight.position.set(-0.6, 3.25, 15.6);
   group.add(extLight);
 
   // PHYSICAL BREAKABLE ARMORED BREACH DOOR PANELS (Closed during C4 plant -> BLOWN INWARD OFF HINGES!)
-  const breachDoorSignTex = makeFacilitySignTexture('BREACH', 'BLAST LOCKED', '#d49a1a');
+  const breachDoorSignTex = trackTex(makeFacilitySignTexture('BREACH', 'BLAST LOCKED', '#d49a1a'));
   const buildBreachDoorLeaf = (side: -1 | 1) => {
     const leaf = new THREE.Group();
     const panel = new THREE.Mesh(new THREE.BoxGeometry(1.36, 2.72, 0.18), darkSteelMat);
@@ -629,14 +730,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     }
   });
   group.add(c4Obj);
-
-  const c4Light = new THREE.PointLight(0xff1e1e, 0, 3.2, 1.8);
-  c4Light.position.set(-0.14, 1.36, 13.85);
-  group.add(c4Light);
-
-  const breachFlashLight = new THREE.PointLight(0xff9238, 0, 18.0, 1.5);
-  breachFlashLight.position.set(0, 1.5, 13.6);
-  group.add(breachFlashLight);
 
   // --- D. EAST WALL + CLIMBABLE DUAL-STAIR OBSERVATION CATWALK MEZZANINE (X = +7.3..+9.49, Y = 3.25m!) ---
   // Strictly non-overlapping wall layers (concrete inner face = 9.60, cladding = 9.49..9.59, zero coplanar Z-fighting!)
@@ -739,15 +832,21 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     addBox(0.40, 0.10, 0.40, 7.36, 0.05, cz, gunmetalSteelMat);
   }
 
-  // Under-catwalk Server / Comms Cabinets (dense tactical tech under mezzanine!)
+  // Under-catwalk Server / Comms Cabinets (shared LED materials -> cleanly batched!)
+  const ledAmberMat = new THREE.MeshStandardMaterial({
+    color: 0xd88c1a,
+    emissive: 0xd88c1a,
+    emissiveIntensity: 2.2,
+  });
+  const ledGreenMat = new THREE.MeshStandardMaterial({
+    color: 0x26b868,
+    emissive: 0x26b868,
+    emissiveIntensity: 2.2,
+  });
   for (let i = 0; i < 4; i++) {
     const cz = -6.2 + i * 1.45;
     addBox(0.85, 2.25, 1.15, 9.05, 1.125, cz, darkSteelMat, { collide: true });
-    const ledMat = new THREE.MeshStandardMaterial({
-      color: i % 2 === 1 ? 0xd88c1a : 0x26b868,
-      emissive: i % 2 === 1 ? 0xd88c1a : 0x26b868,
-      emissiveIntensity: 2.2,
-    });
+    const ledMat = i % 2 === 1 ? ledAmberMat : ledGreenMat;
     addBox(0.04, 0.06, 0.72, 8.61, 1.85, cz, ledMat);
     addBox(0.04, 0.06, 0.72, 8.61, 1.62, cz, ledMat);
   }
@@ -781,7 +880,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(0.95, 0.36),
       new THREE.MeshStandardMaterial({
-        map: makeFacilitySignTexture(label, 'HARD COVER', '#d49a1a'),
+        map: trackTex(makeFacilitySignTexture(label, 'HARD COVER', '#d49a1a')),
         roughness: 0.45,
         polygonOffset: true,
         polygonOffsetFactor: -4,
@@ -869,12 +968,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     addBox(0.06, 0.16, 0.60, -7.97, 1.65, -6.0 - i * 1.05, gunmetalSteelMat);
   }
   for (const [bx, bz] of [[-5.0, 8.2], [5.8, 8.2], [-2.5, -12.6], [2.5, -12.6]]) {
-    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.92, 14), hazardMat);
-    bollard.position.set(bx, 0.46, bz);
-    group.add(bollard);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.08, 14), darkSteelMat);
-    cap.position.set(bx, 0.92, bz);
-    group.add(cap);
+    const bGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.92, 14);
+    bGeo.translate(bx, 0.46, bz);
+    enqueueStaticGeo(bGeo, hazardMat, false, true, false);
+    const cGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.08, 14);
+    cGeo.translate(bx, 0.92, bz);
+    enqueueStaticGeo(cGeo, darkSteelMat, false, true, false);
   }
 
   // 4. Heavy Floor Power Cable Ramps (1.5cm clean vertical relief -> ZERO Z-fighting!)
@@ -932,10 +1031,11 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     ped.position.set(0, 0.61, 0);
     ped.receiveShadow = true;
     tGrp.add(ped);
-    shootableMeshes.push(ped);
-    losMeshes.push(ped);
     tGrp.updateMatrixWorld(true);
-    colliders.push(new THREE.Box3().setFromObject(ped));
+    const pedBox = new THREE.Box3().setFromObject(ped);
+    shootableEntries.push({ obj: ped, box: pedBox });
+    losBoxes.push(pedBox);
+    colliders.push(pedBox);
 
     const hazardTrim = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.16, 0.66), hazardMat);
     hazardTrim.position.set(0, 0.12, 0);
@@ -1044,7 +1144,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   placePropOnSurface('ammo_box', -10.58, ammoCrateB.box.max.y, 3.63, 1.28, 1.35);
 
   // Illuminated Ammo Resupply Wall Header Sign centered cleanly over the munitions crates (ZERO rack overlap!)
-  const ammoSignTex = makeFacilitySignTexture('AMMO RESUPPLY', 'PRESS [E] // FULL MAGAZINES', '#26b868');
+  const ammoSignTex = trackTex(makeFacilitySignTexture('AMMO RESUPPLY', 'PRESS [E] // FULL MAGAZINES', '#26b868'));
   const ammoSign = new THREE.Mesh(
     new THREE.PlaneGeometry(2.85, 1.08),
     new THREE.MeshStandardMaterial({
@@ -1118,7 +1218,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   const officeBanner = new THREE.Mesh(
     new THREE.PlaneGeometry(4.4, 0.44),
     new THREE.MeshStandardMaterial({
-      map: makeFacilitySignTexture('SECURITY OFFICE', 'SPECIALIST HQ // TRAINING BAY 04', '#c83434'),
+      map: trackTex(makeFacilitySignTexture('SECURITY OFFICE', 'SPECIALIST HQ // TRAINING BAY 04', '#c83434')),
       roughness: 0.42,
       polygonOffset: true,
       polygonOffsetFactor: -4,
@@ -1137,13 +1237,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   northDoorL.position.set(-1.07, 1.40, -14.22);
   northDoorL.receiveShadow = true;
   group.add(northDoorL);
-  shootableMeshes.push(northDoorL);
+  const northDoorLBox = new THREE.Box3(new THREE.Vector3(-4.4, 0, -14.5), new THREE.Vector3(0.1, 2.9, -13.9));
+  shootableEntries.push({ obj: northDoorL, box: northDoorLBox });
 
   const northDoorR = new THREE.Mesh(new THREE.BoxGeometry(2.12, 2.80, 0.22), darkSteelMat);
   northDoorR.position.set(1.07, 1.40, -14.22);
   northDoorR.receiveShadow = true;
   group.add(northDoorR);
-  shootableMeshes.push(northDoorR);
+  const northDoorRBox = new THREE.Box3(new THREE.Vector3(-0.1, 0, -14.5), new THREE.Vector3(4.4, 2.9, -13.9));
+  shootableEntries.push({ obj: northDoorR, box: northDoorRBox });
 
   // Hazard strip & vertical seam on North Blast Doors
   const ndStripL = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.22, 0.24), hazardMat);
@@ -1175,7 +1277,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   addBox(9.0, 4.6, 0.7,  0.0, 2.3, -21.6, concreteWallMat, { collide: true });
 
   // Glowing Emerald Extraction Banner + Golden Trophy Pedestal inside Vault!
-  const extVaultSignTex = makeFacilitySignTexture('EXTRACTION OPEN', '24K GOLD MASTERY UNLOCKED // PRESS [N] FOR NEXT WAVE', '#26d874');
+  const extVaultSignTex = trackTex(makeFacilitySignTexture('EXTRACTION OPEN', '24K GOLD MASTERY UNLOCKED // PRESS [N] FOR NEXT WAVE', '#26d874'));
   const extVaultSign = new THREE.Mesh(
     new THREE.PlaneGeometry(5.8, 1.35),
     new THREE.MeshStandardMaterial({
@@ -1238,11 +1340,14 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
 
   // Flush Wall-Mounted Architectural Signs
   const addWallSign = (x: number, y: number, z: number, rotY: number, title: string, sub: string, accent: string) => {
-    const tex = makeFacilitySignTexture(title, sub, accent);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.38, 0.10), darkSteelMat);
-    frame.position.set(x, y, z);
-    frame.rotation.y = rotY;
-    group.add(frame);
+    const tex = trackTex(makeFacilitySignTexture(title, sub, accent));
+    const frameGeo = new THREE.BoxGeometry(3.8, 1.38, 0.10);
+    batchPos.set(x, y, z);
+    batchEuler.set(0, rotY, 0);
+    batchQuat.setFromEuler(batchEuler);
+    batchMat4.compose(batchPos, batchQuat, batchScale);
+    frameGeo.applyMatrix4(batchMat4);
+    enqueueStaticGeo(frameGeo, darkSteelMat, false, true, false);
 
     const face = new THREE.Mesh(
       new THREE.PlaneGeometry(3.64, 1.24),
@@ -1258,6 +1363,8 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     const offset = new THREE.Vector3(0, 0, 0.072).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     face.position.set(x + offset.x, y, z + offset.z);
     face.rotation.y = rotY;
+    face.updateMatrix();
+    face.matrixAutoUpdate = false;
     group.add(face);
   };
 
@@ -1268,10 +1375,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
 
   // Wall-mounted Security Cameras & Power Boxes snapped cleanly flush onto pilasters/walls!
   const mountWallProp = (key: PhotoscannedPropKey, x: number, y: number, z: number, rotY: number, scale: number) => {
-    const clone = assets.models.scannedProps[key].scene.clone(true);
+    const proto = getOptimizedPrototype(assets.models.scannedProps[key].scene, 0.65);
+    const clone = proto.clone(true);
     clone.position.set(x, y, z);
     clone.rotation.set(0, rotY, 0);
     clone.scale.setScalar(scale);
+    clone.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
     group.add(clone);
   };
   mountWallProp('security_camera_01', -8.52, 5.2, -9.8, Math.PI * 0.32, 1.0);
@@ -1290,26 +1402,33 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   for (const [hx, hz] of hatchCoords) {
     droneHatches.push(new THREE.Vector3(hx, H - 0.55, hz));
     if (hatchProto) {
-      const hClone = hatchProto.clone(true);
+      const optHatch = getOptimizedPrototype(hatchProto);
+      const hClone = optHatch.clone(true);
       hClone.position.set(hx, H - 0.14, hz);
       hClone.scale.setScalar(0.92);
+      hClone.traverse((o) => {
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      });
       group.add(hClone);
     }
   }
 
   // ===================== 9. GROUNDED HIGH-PERFORMANCE BAY LIGHTING =====================
-  scene.add(new THREE.HemisphereLight(0xd2dde8, 0x3b352e, 0.72));
+  // Consolidated lighting: 1 HemisphereLight + 3 SpotLights + 5 static PointLights (eliminates 6 redundant PointLights from every PBR pixel shader!)
+  scene.add(new THREE.HemisphereLight(0xd8e2ec, 0x453e36, 0.94));
 
   const emergencyLight = new THREE.PointLight(0xff2820, 2.2, 24, 1.4);
   emergencyLight.position.set(0, H - 0.7, -9.5);
   group.add(emergencyLight);
 
+  let keySpotLight: THREE.SpotLight | null = null;
   const bankZ = [4.5, -2.5, -9.0];
   for (let b = 0; b < bankZ.length; b++) {
     const z = bankZ[b];
     const bank: FloodlightBank = {
       spotLights: [],
-      fillLights: [],
+      beamMeshes: [],
       beamMaterials: [],
       diffuserMaterials: [],
       targetIntensity: 1.0,
@@ -1318,9 +1437,14 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
 
     for (const side of [-1, 1]) {
       const lx = side * 4.4;
-      const flClone = assets.models.scannedProps.mounted_fluorescent_lights.scene.clone(true);
+      const flProto = getOptimizedPrototype(assets.models.scannedProps.mounted_fluorescent_lights.scene);
+      const flClone = flProto.clone(true);
       flClone.position.set(lx, H - 0.04, z);
       flClone.scale.set(2.4, 1.5, 1.6);
+      flClone.traverse((o) => {
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      });
       group.add(flClone);
 
       const diffMat = new THREE.MeshStandardMaterial({
@@ -1331,81 +1455,127 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       });
       const diffuser = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.06, 0.36), diffMat);
       diffuser.position.set(lx, H - 0.14, z);
+      diffuser.updateMatrix();
+      diffuser.matrixAutoUpdate = false;
       group.add(diffuser);
       bank.diffuserMaterials.push(diffMat);
 
       const beamMat = createVolumetricBeamMaterial(0xe4ecf4, 0.042);
       const beam = new THREE.Mesh(new THREE.ConeGeometry(4.2, 7.0, 20, 1, true), beamMat);
       beam.position.set(lx, H - 3.6, z);
+      beam.updateMatrix();
+      beam.matrixAutoUpdate = false;
       group.add(beam);
+      bank.beamMeshes.push(beam);
       bank.beamMaterials.push(beamMat);
     }
 
-    // Single crisp shadow-casting key SpotLight on center bank (b === 1) for 110+ FPS!
-    const spot = new THREE.SpotLight(0xf6f2e8, b === 1 ? 74 : 58, 28, Math.PI / 2.25, 0.68, 1.35);
+    // Single shadow-casting key SpotLight on center bank (b === 1) — scaled dynamically by Quality Settings!
+    const spot = new THREE.SpotLight(0xf6f2e8, b === 1 ? 84 : 66, 28, Math.PI / 2.25, 0.68, 1.35);
     spot.position.set(0, H - 0.35, z);
     spot.target.position.set(0, 0, z - 0.8);
     if (b === 1) {
       spot.castShadow = true;
-      spot.shadow.mapSize.set(2048, 2048);
+      spot.shadow.mapSize.set(1024, 1024);
       spot.shadow.camera.near = 1.0;
       spot.shadow.camera.far = 26;
       spot.shadow.bias = -0.0004;
       spot.shadow.normalBias = 0.03;
+      keySpotLight = spot;
     }
     group.add(spot);
     group.add(spot.target);
     bank.spotLights.push(spot);
 
-    const bounce = new THREE.PointLight(b === 0 ? 0xffdfb8 : 0xdce6f2, 9.5, 22, 1.5);
-    bounce.position.set(0, 3.5, z);
-    group.add(bounce);
-    bank.fillLights.push(bounce);
-
     lightBanks.push(bank);
   }
 
-  // Subtle warm staging vestibule overhead light
-  const vestLight = new THREE.PointLight(0xffdfba, 7.5, 11, 1.6);
-  vestLight.position.set(0, 3.4, 11.0);
-  group.add(vestLight);
+  // ===================== 9B. FLUSH ALL STATIC GEOMETRY BATCHES (~180 BOXES -> ~14 DRAW CALLS!) =====================
+  for (const bucket of staticBuckets.values()) {
+    if (bucket.geos.length === 0) continue;
+    const merged = mergeGeometries(bucket.geos, false);
+    for (const g of bucket.geos) g.dispose();
+    if (!merged) continue;
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, bucket.mat);
+    mesh.castShadow = bucket.castShadow;
+    mesh.receiveShadow = bucket.receiveShadow;
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    if (bucket.shootable && merged.boundingBox) {
+      shootableEntries.push({ obj: mesh, box: merged.boundingBox.clone() });
+    }
+  }
+  staticBuckets.clear();
 
-  // ===================== 10. SUBTLE AMBIENT DUST MOTES =====================
+  // ===================== 10. GPU-ANIMATED AMBIENT DUST MOTES (ZERO CPU LOOP / ZERO BUFFER UPLOAD!) =====================
   const dustCount = 130;
   const dustPositions = new Float32Array(dustCount * 3);
-  const dustBaseY = new Float32Array(dustCount);
+  const dustPhases = new Float32Array(dustCount);
   for (let i = 0; i < dustCount; i++) {
     dustPositions[i * 3] = (Math.random() - 0.5) * 16.5;
-    dustBaseY[i] = 0.7 + Math.random() * 5.8;
-    dustPositions[i * 3 + 1] = dustBaseY[i];
+    dustPositions[i * 3 + 1] = 0.7 + Math.random() * 5.8;
     dustPositions[i * 3 + 2] = -12.0 + Math.random() * 21.0;
+    dustPhases[i] = i * 0.7;
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
-  const dustPoints = new THREE.Points(
-    dustGeo,
-    new THREE.PointsMaterial({
-      map: makeSoftDustTexture(),
-      size: 0.14,
-      transparent: true,
-      opacity: 0.15,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      color: 0xe6e4de,
-    })
-  );
+  dustGeo.setAttribute('aPhase', new THREE.BufferAttribute(dustPhases, 1));
+  const dustTex = trackTex(makeSoftDustTexture());
+  const dustMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uMap: { value: dustTex },
+      uColor: { value: new THREE.Color(0xe6e4de) },
+      uOpacity: { value: 0.15 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aPhase;
+      uniform float uTime;
+      void main() {
+        vec3 p = position;
+        p.y += sin(uTime * 0.4 + aPhase) * 0.18;
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = clamp(24.0 / max(1.0, -mvPosition.z), 1.5, 10.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        gl_FragColor = vec4(uColor * tex.rgb, tex.a * uOpacity);
+      }
+    `,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  dustPoints.frustumCulled = false;
   group.add(dustPoints);
 
   scene.add(group);
 
+  const applyBankPower = (b: number, bank: FloodlightBank, p: number) => {
+    for (const s of bank.spotLights) s.intensity = (b === 1 ? 84 : 66) * p;
+    for (const bm of bank.beamMaterials) bm.uniforms.uOpacity.value = 0.042 * p;
+    for (const dm of bank.diffuserMaterials) dm.emissiveIntensity = 0.1 + 2.7 * p;
+  };
   const setLightBankPower = (bankIndex: number, power: number) => {
     const bank = lightBanks[bankIndex];
     if (bank) bank.targetIntensity = power;
   };
   const setAllLightsPower = (power: number) => {
-    for (const bank of lightBanks) {
+    for (let b = 0; b < lightBanks.length; b++) {
+      const bank = lightBanks[b];
       bank.targetIntensity = power;
       bank.currentIntensity = power;
+      applyBankPower(b, bank, power);
     }
   };
 
@@ -1415,13 +1585,10 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     breachDoorR.position.set( 0.69, 1.36, 13.52);
     breachDoorR.rotation.set(0, 0, 0);
     c4Obj.visible = false;
-    c4Light.intensity = 0;
-    breachFlashLight.intensity = 0;
   };
 
   const setC4ChargeState = (visible: boolean, slapProgress: number, ledOn: boolean) => {
     c4Obj.visible = visible;
-    // Animate C4 slapping firmly from operator's hand (Z=14.15) flat onto the steel door face (Z=13.64)!
     const p = THREE.MathUtils.clamp(slapProgress, 0, 1);
     const ease = 1 - Math.pow(1 - p, 3);
     c4Obj.position.set(-0.14, THREE.MathUtils.lerp(1.18, 1.36, ease), THREE.MathUtils.lerp(14.12, 13.64, ease));
@@ -1429,21 +1596,15 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     if (c4LedMat) {
       c4LedMat.emissiveIntensity = ledOn ? 14.0 : 0.4;
     }
-    c4Light.intensity = visible && ledOn ? 3.5 : 0;
   };
 
   const updateBreachDoorBlast = (tSinceBlast: number) => {
     c4Obj.visible = false;
-    c4Light.intensity = 0;
-    // Bright directional breach flash right inside the doorway!
-    breachFlashLight.intensity = tSinceBlast >= 0 && tSinceBlast < 0.35 ? 36 * Math.exp(-tSinceBlast * 12) : 0;
 
-    // Physically fling BOTH heavy armored steel door leaves violently INWARD off their hinges (0.36s flight + floor slam)!
     const flyT = THREE.MathUtils.clamp(tSinceBlast / 0.36, 0, 1);
     const easeOut = 1 - Math.pow(1 - flyT, 2.2);
     const arcY = Math.sin(flyT * Math.PI) * 0.55;
 
-    // Left leaf blows inward & left, slamming flat onto the floor at (-1.55, 0.12, 10.6)!
     breachDoorL.position.set(
       THREE.MathUtils.lerp(-0.69, -1.75, easeOut),
       THREE.MathUtils.lerp(1.36, 0.12, easeOut) + arcY,
@@ -1455,7 +1616,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       THREE.MathUtils.lerp(0, -0.22, easeOut)
     );
 
-    // Right leaf blows inward & right, slamming flat onto the floor at (+1.95, 0.12, 10.1)!
     breachDoorR.position.set(
       THREE.MathUtils.lerp(0.69, 2.05, easeOut),
       THREE.MathUtils.lerp(1.36, 0.12, easeOut) + arcY * 0.85,
@@ -1471,7 +1631,6 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   const setExtractionOpen = (open: boolean) => {
     extractionOpenTarget = open ? 1 : 0;
     if (open) {
-      // Remove blocking collider so player can walk straight into the sunlit Extraction Vault!
       northDoorCollider.min.set(999, 999, 999);
       northDoorCollider.max.set(999, 999, 999);
     } else {
@@ -1483,42 +1642,85 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     }
   };
 
+  const setWarmupVisible = (active: boolean) => {
+    c4Obj.visible = active;
+    if (active) {
+      c4Obj.position.set(-0.14, 1.36, 13.66);
+      c4Obj.rotation.set(0, 0, 0);
+    }
+  };
+
+  const applyQuality = (settings: GraphicsSettings, renderer: THREE.WebGLRenderer) => {
+    const showBeams = settings.preset !== 'low';
+    for (const bank of lightBanks) {
+      for (const bm of bank.beamMeshes) bm.visible = showBeams;
+    }
+    vaultBeam.visible = showBeams;
+    dustPoints.visible = settings.preset !== 'low';
+
+    if (!keySpotLight) return;
+    if (settings.shadows === 'off') {
+      keySpotLight.castShadow = false;
+      renderer.shadowMap.enabled = false;
+      renderer.shadowMap.autoUpdate = false;
+    } else {
+      const targetSize = settings.shadows === 'ultra' ? 2048 : 1024;
+      const needResize = keySpotLight.shadow.mapSize.x !== targetSize;
+
+      keySpotLight.castShadow = true;
+      renderer.shadowMap.enabled = true;
+      // Keep PCFSoftShadowMap consistent across Medium/High/Ultra so toggling presets NEVER recompiles shaders!
+      if (needResize) {
+        keySpotLight.shadow.mapSize.set(targetSize, targetSize);
+        if (keySpotLight.shadow.map) {
+          keySpotLight.shadow.map.dispose();
+          keySpotLight.shadow.map = null;
+        }
+      }
+      // On Medium, static level shadows render ONCE (zero per-frame shadow-map cost!) since drones don't cast shadows!
+      if (settings.shadows === 'medium') {
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = true;
+      } else {
+        renderer.shadowMap.autoUpdate = true;
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
+  };
+
   const update = (time: number, dt: number) => {
+    const k11 = 1 - Math.exp(-11 * dt);
     for (let b = 0; b < lightBanks.length; b++) {
       const bank = lightBanks[b];
-      bank.currentIntensity = THREE.MathUtils.lerp(bank.currentIntensity, bank.targetIntensity, Math.min(1, dt * 11));
-      const p = bank.currentIntensity;
-      for (const s of bank.spotLights) s.intensity = (b === 1 ? 74 : 58) * p;
-      for (const f of bank.fillLights) f.intensity = 9.5 * p;
-      for (const bm of bank.beamMaterials) bm.uniforms.uOpacity.value = 0.042 * p;
-      for (const dm of bank.diffuserMaterials) dm.emissiveIntensity = 0.1 + 2.7 * p;
+      if (Math.abs(bank.currentIntensity - bank.targetIntensity) > 0.001) {
+        bank.currentIntensity = THREE.MathUtils.lerp(bank.currentIntensity, bank.targetIntensity, k11);
+        const p = bank.currentIntensity;
+        for (const s of bank.spotLights) s.intensity = (b === 1 ? 84 : 66) * p;
+        for (const bm of bank.beamMaterials) bm.uniforms.uOpacity.value = 0.042 * p;
+        for (const dm of bank.diffuserMaterials) dm.emissiveIntensity = 0.1 + 2.7 * p;
+      }
     }
 
-    // Smooth hydraulic North Blast Door slide-open animation on Victory!
     if (Math.abs(extractionOpenProgress - extractionOpenTarget) > 0.001) {
-      extractionOpenProgress = THREE.MathUtils.lerp(extractionOpenProgress, extractionOpenTarget, Math.min(1, dt * 2.2));
+      extractionOpenProgress = THREE.MathUtils.lerp(extractionOpenProgress, extractionOpenTarget, 1 - Math.exp(-2.2 * dt));
       northDoorL.position.x = THREE.MathUtils.lerp(-1.07, -3.15, extractionOpenProgress);
       northDoorR.position.x = THREE.MathUtils.lerp( 1.07,  3.15, extractionOpenProgress);
     }
 
-    // Gentle golden trophy float & rotation inside Extraction Vault
     trophyCube.rotation.y = time * 1.1;
     trophyCube.rotation.x = Math.sin(time * 0.9) * 0.25;
     trophyCube.position.y = 1.65 + Math.sin(time * 2.2) * 0.10;
 
-    const posAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < dustCount; i++) {
-      posAttr.setY(i, dustBaseY[i] + Math.sin(time * 0.4 + i * 0.7) * 0.18);
-    }
-    posAttr.needsUpdate = true;
+    dustMat.uniforms.uTime.value = time;
   };
 
   return {
     group,
     colliders,
     walkableSurfaces,
-    losMeshes,
-    shootableMeshes,
+    losBoxes,
+    shootableEntries,
+    extraTextures,
     droneHatches,
     ammoStationPos,
     objectiveTerminals,
@@ -1533,5 +1735,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     setC4ChargeState,
     updateBreachDoorBlast,
     setExtractionOpen,
+    setWarmupVisible,
+    applyQuality,
   };
 }

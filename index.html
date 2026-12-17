@@ -194,11 +194,69 @@
         </div>
 
         <div class="start-actions hidden" id="start-actions">
-          <button id="btn-deploy" class="btn-primary">
+          <button id="btn-deploy" class="btn-primary" disabled>
             DEPLOY — PLAY 5S TRAILER HOOK &amp; LIVE FIRE
           </button>
           <div class="secondary-actions">
-            <button id="btn-skip-intro" class="btn-secondary">SKIP DIRECTLY TO COMBAT</button>
+            <button id="btn-skip-intro" class="btn-secondary" disabled>SKIP DIRECTLY TO COMBAT</button>
+            <button id="btn-toggle-settings" class="btn-secondary" type="button">GRAPHICS &amp; LATENCY</button>
+          </div>
+        </div>
+
+        <div class="quality-strip" id="quality-strip">
+          <div class="quality-strip-head">
+            <span class="qs-label">QUALITY PRESET</span>
+            <span class="qs-badge" id="quality-auto-badge">AUTO</span>
+          </div>
+          <div class="qs-presets" id="quality-preset-buttons">
+            <button type="button" class="qs-btn" data-preset="low">LOW</button>
+            <button type="button" class="qs-btn" data-preset="medium">MEDIUM</button>
+            <button type="button" class="qs-btn" data-preset="high">HIGH</button>
+            <button type="button" class="qs-btn" data-preset="ultra">ULTRA</button>
+          </div>
+          <div class="quality-advanced hidden" id="quality-advanced">
+            <label class="qa-item">
+              <span>Render Scale</span>
+              <select id="opt-render-scale">
+                <option value="0.75">75% (Fastest)</option>
+                <option value="0.85">85%</option>
+                <option value="1">100% (Native)</option>
+                <option value="1.25">125% (Sharp)</option>
+              </select>
+            </label>
+            <label class="qa-item">
+              <span>Ambient Occlusion</span>
+              <select id="opt-ao">
+                <option value="off">Off (Max FPS)</option>
+                <option value="fast">Fast (Half-Res)</option>
+                <option value="high">High (N8AO)</option>
+              </select>
+            </label>
+            <label class="qa-item">
+              <span>Shadows</span>
+              <select id="opt-shadows">
+                <option value="off">Off</option>
+                <option value="medium">Medium (Static)</option>
+                <option value="high">High (1024px)</option>
+                <option value="ultra">Ultra (2048px)</option>
+              </select>
+            </label>
+            <label class="qa-item">
+              <span>Anti-Aliasing</span>
+              <select id="opt-aa">
+                <option value="off">Off</option>
+                <option value="low">SMAA Low</option>
+                <option value="medium">SMAA Medium</option>
+              </select>
+            </label>
+            <label class="qa-item qa-check">
+              <span>Bloom &amp; Glow</span>
+              <input type="checkbox" id="opt-bloom" />
+            </label>
+            <label class="qa-item qa-check">
+              <span>Low-Latency Sync</span>
+              <input type="checkbox" id="opt-low-latency" />
+            </label>
           </div>
         </div>
 
