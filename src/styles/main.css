@@ -1086,6 +1086,26 @@ body.cinematic-bars .letterbox {
   border-color: var(--bo4-yellow);
   font-weight: 700;
 }
+.qs-sens-row {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.qs-sens-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--bo4-yellow);
+  cursor: pointer;
+}
+.qs-sens-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--bo4-yellow);
+  min-width: 42px;
+  text-align: right;
+}
 .quality-advanced {
   margin-top: 10px;
   padding-top: 10px;

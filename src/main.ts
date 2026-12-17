@@ -9,7 +9,6 @@ import {
   loadInitialSettings,
   saveSettings,
   type AaQuality,
-  type AoQuality,
   type GraphicsSettings,
   type QualityPreset,
   type ShadowQuality,
@@ -107,11 +106,13 @@ async function bootstrap() {
   const qualityAutoBadge = document.getElementById('quality-auto-badge')!;
   const presetBtns = Array.from(document.querySelectorAll('#quality-preset-buttons .qs-btn')) as HTMLButtonElement[];
   const optRenderScale = document.getElementById('opt-render-scale') as HTMLSelectElement;
-  const optAo = document.getElementById('opt-ao') as HTMLSelectElement;
   const optShadows = document.getElementById('opt-shadows') as HTMLSelectElement;
   const optAa = document.getElementById('opt-aa') as HTMLSelectElement;
+  const optVolumetrics = document.getElementById('opt-volumetrics') as HTMLInputElement;
   const optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
   const optLowLatency = document.getElementById('opt-low-latency') as HTMLInputElement;
+  const optMouseSens = document.getElementById('opt-mouse-sens') as HTMLInputElement;
+  const optMouseSensVal = document.getElementById('opt-mouse-sens-val')!;
   const linkedinPromptEl = document.getElementById('linkedin-prompt')!;
   const liBlinkPill = document.getElementById('li-blink-pill')!;
   const liPromptText = document.getElementById('li-prompt-text')!;
@@ -217,11 +218,13 @@ async function bootstrap() {
           ? `AUTO: ${activeSettings.preset.toUpperCase()}`
           : activeSettings.preset.toUpperCase();
     optRenderScale.value = String(activeSettings.renderScale);
-    optAo.value = activeSettings.ao;
     optShadows.value = activeSettings.shadows;
     optAa.value = activeSettings.aa;
+    optVolumetrics.checked = activeSettings.volumetrics;
     optBloom.checked = activeSettings.bloom;
     optLowLatency.checked = activeSettings.lowLatencySync;
+    optMouseSens.value = activeSettings.mouseSensitivity.toFixed(2);
+    optMouseSensVal.textContent = `${activeSettings.mouseSensitivity.toFixed(2)}x`;
   };
 
   const precompileAllShaders = () => {
@@ -262,6 +265,7 @@ async function bootstrap() {
     level.applyQuality(activeSettings, renderer);
     drones.setEyeLightBudget(activeSettings.droneEyeLights);
     drones.setCastShadows(activeSettings.shadows === 'high' || activeSettings.shadows === 'ultra');
+    player.setSensitivityMultiplier(activeSettings.mouseSensitivity);
     postfx.applyQuality(activeSettings);
 
     // If shadow on/off toggled while in menu/pause, pre-compile ALL hidden/culled meshes right now so gameplay & cutscene have ZERO shader stalls!
@@ -285,28 +289,41 @@ async function bootstrap() {
     btn.addEventListener('click', () => {
       const preset = btn.dataset.preset as Exclude<QualityPreset, 'custom'>;
       if (preset && preset in QUALITY_PRESETS) {
-        applyGraphicsSettings({ ...QUALITY_PRESETS[preset] });
+        // Preserve player's chosen mouse sensitivity when switching graphics presets!
+        applyGraphicsSettings({
+          ...QUALITY_PRESETS[preset],
+          mouseSensitivity: activeSettings.mouseSensitivity,
+        });
       }
     });
   }
+
+  optMouseSens.addEventListener('input', () => {
+    const sens = THREE.MathUtils.clamp(Number(optMouseSens.value) || 1.0, 0.25, 3.0);
+    activeSettings = { ...activeSettings, mouseSensitivity: sens };
+    player.setSensitivityMultiplier(sens);
+    optMouseSensVal.textContent = `${sens.toFixed(2)}x`;
+    saveSettings(activeSettings);
+  });
 
   const onCustomChange = () => {
     applyGraphicsSettings({
       preset: 'custom',
       renderScale: Number(optRenderScale.value) || 1.0,
-      ao: optAo.value as AoQuality,
       shadows: optShadows.value as ShadowQuality,
       aa: optAa.value as AaQuality,
+      volumetrics: optVolumetrics.checked,
       bloom: optBloom.checked,
       lowLatencySync: optLowLatency.checked,
       droneEyeLights: activeSettings.droneEyeLights,
       anisotropy: activeSettings.anisotropy,
+      mouseSensitivity: activeSettings.mouseSensitivity,
     });
   };
   optRenderScale.addEventListener('change', onCustomChange);
-  optAo.addEventListener('change', onCustomChange);
   optShadows.addEventListener('change', onCustomChange);
   optAa.addEventListener('change', onCustomChange);
+  optVolumetrics.addEventListener('change', onCustomChange);
   optBloom.addEventListener('change', onCustomChange);
   optLowLatency.addEventListener('change', onCustomChange);
 

@@ -1543,8 +1543,8 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   }
 
   // ===================== 9. GROUNDED HIGH-PERFORMANCE BAY LIGHTING =====================
-  // Consolidated lighting: 1 HemisphereLight + 3 SpotLights + 5 static PointLights (eliminates 6 redundant PointLights from every PBR pixel shader!)
-  scene.add(new THREE.HemisphereLight(0xd8e2ec, 0x453e36, 0.94));
+  // Consolidated lighting: 1 HemisphereLight + 3 SpotLights + 5 static PointLights (clean contrast without grainy N8AO!)
+  scene.add(new THREE.HemisphereLight(0xd2dde8, 0x2c2722, 0.80));
 
   const emergencyLight = new THREE.PointLight(0xff2820, 2.2, 24, 1.4);
   emergencyLight.position.set(0, H - 0.7, -9.5);
@@ -1813,12 +1813,12 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   };
 
   const applyQuality = (settings: GraphicsSettings, renderer: THREE.WebGLRenderer) => {
-    const showBeams = settings.preset !== 'low';
+    const showBeams = settings.volumetrics;
     for (const bank of lightBanks) {
       for (const bm of bank.beamMeshes) bm.visible = showBeams;
     }
     vaultBeam.visible = showBeams;
-    dustPoints.visible = settings.preset !== 'low';
+    dustPoints.visible = settings.volumetrics;
 
     if (!keySpotLight) return;
     if (settings.shadows === 'off') {

@@ -242,6 +242,11 @@
             <button type="button" class="qs-btn" data-preset="high">HIGH</button>
             <button type="button" class="qs-btn" data-preset="ultra">ULTRA</button>
           </div>
+          <label class="qs-sens-row" for="opt-mouse-sens">
+            <span class="qs-label">MOUSE SENSITIVITY</span>
+            <input type="range" id="opt-mouse-sens" min="0.25" max="3" step="0.05" value="1" />
+            <span class="qs-sens-val" id="opt-mouse-sens-val">1.00x</span>
+          </label>
           <div class="quality-advanced hidden" id="quality-advanced">
             <label class="qa-item">
               <span>Render Scale</span>
@@ -250,14 +255,6 @@
                 <option value="0.85">85%</option>
                 <option value="1">100% (Native)</option>
                 <option value="1.25">125% (Sharp)</option>
-              </select>
-            </label>
-            <label class="qa-item">
-              <span>Ambient Occlusion</span>
-              <select id="opt-ao">
-                <option value="off">Off (Max FPS)</option>
-                <option value="fast">Fast (Half-Res)</option>
-                <option value="high">High (N8AO)</option>
               </select>
             </label>
             <label class="qa-item">
@@ -276,6 +273,10 @@
                 <option value="low">SMAA Low</option>
                 <option value="medium">SMAA Medium</option>
               </select>
+            </label>
+            <label class="qa-item qa-check">
+              <span>Volumetric Beams</span>
+              <input type="checkbox" id="opt-volumetrics" />
             </label>
             <label class="qa-item qa-check">
               <span>Bloom &amp; Glow</span>

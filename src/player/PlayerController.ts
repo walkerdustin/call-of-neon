@@ -48,6 +48,7 @@ export class PlayerController {
   private readonly sprintSpeed = 7.8;
   private readonly crouchSpeed = 2.9;
   private readonly adsSpeed = 2.95;
+  private sensitivityMultiplier = 1.0;
 
   // Scratch objects to keep update() 100% allocation-free
   private readonly tmpWishDir = new THREE.Vector3();
@@ -117,11 +118,16 @@ export class PlayerController {
     this.grounded = true;
   }
 
+  setSensitivityMultiplier(mult: number): void {
+    this.sensitivityMultiplier = THREE.MathUtils.clamp(mult, 0.25, 3.0);
+  }
+
   applyMouseDelta(dx: number, dy: number, adsAmount: number): void {
     // Filter out rare Chromium Windows pointer-lock bogus spike events (>450px in a single event)
     if (Math.abs(dx) > 450 || Math.abs(dy) > 450) return;
 
-    const sens = THREE.MathUtils.lerp(0.0021, 0.00115, adsAmount);
+    // Default sensitivity tuned 50% lower than initial build (0.00105 hip / 0.000575 ADS) * user slider multiplier
+    const sens = THREE.MathUtils.lerp(0.00105, 0.000575, adsAmount) * this.sensitivityMultiplier;
     this.yaw -= dx * sens;
     const dPitch = -dy * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, -1.38, 1.38);

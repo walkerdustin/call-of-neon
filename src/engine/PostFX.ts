@@ -13,7 +13,6 @@ import {
   ToneMappingMode,
   VignetteEffect,
 } from 'postprocessing';
-import { N8AOPostPass } from 'n8ao';
 import type { GraphicsSettings } from './QualitySettings';
 
 class ViewmodelRenderPass extends Pass {
@@ -48,7 +47,6 @@ export class PostFXPipeline {
   readonly vignetteBloom: VignetteEffect;
   readonly vignetteFast: VignetteEffect;
 
-  private readonly n8ao: N8AOPostPass;
   private readonly bloomColorPass: EffectPass;
   private readonly fastColorPass: EffectPass;
   private readonly smaaLowPass: EffectPass;
@@ -73,22 +71,6 @@ export class PostFXPipeline {
 
     const renderPass = new RenderPass(worldScene, worldCamera);
     this.composer.addPass(renderPass);
-
-    const drawingSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.n8ao = new N8AOPostPass(
-      worldScene,
-      worldCamera,
-      drawingSize.x,
-      drawingSize.y
-    );
-    this.n8ao.configuration.aoRadius = 1.8;
-    this.n8ao.configuration.distanceFalloff = 0.85;
-    this.n8ao.configuration.intensity = 2.6;
-    this.n8ao.configuration.halfRes = true;
-    this.n8ao.configuration.aoSamples = 6;
-    this.n8ao.configuration.denoiseSamples = 3;
-    this.n8ao.configuration.denoiseRadius = 6;
-    this.composer.addPass(this.n8ao);
 
     const vmPass = new ViewmodelRenderPass(vmScene, vmCamera);
     this.composer.addPass(vmPass);
@@ -176,28 +158,9 @@ export class PostFXPipeline {
   }
 
   applyQuality(settings: GraphicsSettings): void {
-    // 1. N8AO Ambient Occlusion
-    if (settings.ao === 'off') {
-      this.n8ao.enabled = false;
-    } else if (settings.ao === 'fast') {
-      this.n8ao.enabled = true;
-      this.n8ao.configuration.halfRes = true;
-      this.n8ao.configuration.aoSamples = 6;
-      this.n8ao.configuration.denoiseSamples = 3;
-      this.n8ao.configuration.denoiseRadius = 5;
-    } else {
-      this.n8ao.enabled = true;
-      this.n8ao.configuration.halfRes = true;
-      this.n8ao.configuration.aoSamples = 8;
-      this.n8ao.configuration.denoiseSamples = 4;
-      this.n8ao.configuration.denoiseRadius = 6;
-    }
-
-    // 2. Bloom vs Fast Color Pass
     this.bloomColorPass.enabled = settings.bloom;
     this.fastColorPass.enabled = !settings.bloom;
 
-    // 3. Anti-Aliasing (SMAA Off / Low / Medium)
     this.smaaLowPass.enabled = settings.aa === 'low';
     this.smaaMedPass.enabled = settings.aa === 'medium';
 
@@ -209,8 +172,7 @@ export class PostFXPipeline {
    * so toggling quality presets mid-game NEVER stalls the GPU with shader compilation!
    */
   warmupAllPasses(activeSettings: GraphicsSettings): void {
-    // Variant A: N8AO + Bloom + SMAA Medium
-    this.n8ao.enabled = true;
+    // Variant A: Bloom + SMAA Medium
     this.bloomColorPass.enabled = true;
     this.fastColorPass.enabled = false;
     this.smaaLowPass.enabled = false;
@@ -219,7 +181,6 @@ export class PostFXPipeline {
     this.composer.render(0.016);
 
     // Variant B: Fast Color (No Bloom) + SMAA Low
-    this.n8ao.enabled = false;
     this.bloomColorPass.enabled = false;
     this.fastColorPass.enabled = true;
     this.smaaLowPass.enabled = true;
