@@ -57,6 +57,8 @@ export interface KillhouseData {
   setExtractionOpen: (open: boolean) => void;
   setWarmupVisible: (active: boolean) => void;
   applyQuality: (settings: GraphicsSettings, renderer: THREE.WebGLRenderer) => void;
+  setBroadcastVideoTexture: (tex: THREE.VideoTexture) => void;
+  updateBroadcastScreen: (deployProgress: number, videoOpacity: number, projectorOn: boolean) => void;
 }
 
 function makeFacilitySignTexture(title: string, subtitle: string, accentHex = '#c83434'): THREE.CanvasTexture {
@@ -1232,6 +1234,132 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
   officeLight.position.set(0, 5.1, -12.4);
   group.add(officeLight);
 
+  // ===================== 6B. MOTORIZED DROP-DOWN TACTICAL PROJECTION SCREEN ("LEINWAND") + CEILING BEAMER =====================
+  // Mounted along the upper front lip of the Security Office (Y = 5.66 -> unrolls down to Y = 2.90, exact 4:3 ratio 3.68m x 2.76m!)
+  // Bottom edge stays strictly ABOVE the 2.80m North Extraction Blast Doorway so walking into the Vault is 100% unobstructed!
+  const SCREEN_W = 3.68;
+  const SCREEN_H = 2.76;
+  const SCREEN_TOP_Y = 5.66;
+  const SCREEN_Z = -10.88;
+
+  // Sleek gunmetal motorized roller cassette housing (4.48m wide cleanly spans the Security Office header!)
+  const rollerHousing = new THREE.Mesh(new THREE.BoxGeometry(SCREEN_W + 0.80, 0.24, 0.24), darkSteelMat);
+  rollerHousing.position.set(0, SCREEN_TOP_Y + 0.12, SCREEN_Z);
+  rollerHousing.updateMatrix();
+  rollerHousing.matrixAutoUpdate = false;
+  group.add(rollerHousing);
+
+  const rollerTrim = new THREE.Mesh(new THREE.BoxGeometry(SCREEN_W + 0.82, 0.05, 0.26), hazardMat);
+  rollerTrim.position.set(0, SCREEN_TOP_Y + 0.23, SCREEN_Z);
+  rollerTrim.updateMatrix();
+  rollerTrim.matrixAutoUpdate = false;
+  group.add(rollerTrim);
+
+  const bcLedMat = new THREE.MeshStandardMaterial({
+    color: 0xd49a1a,
+    emissive: new THREE.Color(0xd49a1a),
+    emissiveIntensity: 0.6,
+    roughness: 0.2,
+  });
+  for (const lx of [-(SCREEN_W * 0.5 + 0.30), SCREEN_W * 0.5 + 0.30]) {
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.04), bcLedMat);
+    led.position.set(lx, SCREEN_TOP_Y + 0.10, SCREEN_Z + 0.13);
+    led.updateMatrix();
+    led.matrixAutoUpdate = false;
+    group.add(led);
+  }
+
+  // Unrolling projection fabric backing (pivots from top roller edge!)
+  const screenBackGeo = new THREE.PlaneGeometry(SCREEN_W + 0.16, SCREEN_H + 0.12);
+  screenBackGeo.translate(0, -(SCREEN_H + 0.12) * 0.5, 0);
+  const screenBackMat = new THREE.MeshStandardMaterial({
+    color: 0x101318,
+    roughness: 0.72,
+    metalness: 0.18,
+    side: THREE.DoubleSide,
+  });
+  const screenBacking = new THREE.Mesh(screenBackGeo, screenBackMat);
+  screenBacking.position.set(0, SCREEN_TOP_Y, SCREEN_Z - 0.01);
+  screenBacking.scale.set(1, 0.001, 1);
+  screenBacking.visible = false;
+  group.add(screenBacking);
+
+  // Inner matte-silver projector canvas (visible while unrolling before projector clicks on!)
+  const screenCanvasGeo = new THREE.PlaneGeometry(SCREEN_W, SCREEN_H);
+  screenCanvasGeo.translate(0, -SCREEN_H * 0.5, 0);
+  const screenCanvasMat = new THREE.MeshStandardMaterial({
+    color: 0xced6de,
+    roughness: 0.82,
+    metalness: 0.05,
+    emissive: new THREE.Color(0x16202a),
+    emissiveIntensity: 0.35,
+  });
+  const screenCanvas = new THREE.Mesh(screenCanvasGeo, screenCanvasMat);
+  screenCanvas.position.set(0, SCREEN_TOP_Y - 0.06, SCREEN_Z + 0.002);
+  screenCanvas.scale.set(1, 0.001, 1);
+  screenCanvas.visible = false;
+  group.add(screenCanvas);
+
+  // Crisp 4:3 Video display plane (fades in once screen finishes dropping down — zero UV squashing!)
+  const screenVideoMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    toneMapped: false, // Preserves accurate natural skin tones & crisp broadcast brightness!
+  });
+  const screenVideoMesh = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), screenVideoMat);
+  screenVideoMesh.position.set(0, SCREEN_TOP_Y - 0.06 - SCREEN_H * 0.5, SCREEN_Z + 0.012);
+  screenVideoMesh.visible = false;
+  group.add(screenVideoMesh);
+
+  // Weighted brushed-steel bottom tension bar that descends with the unrolling screen
+  const screenBottomBar = new THREE.Mesh(new THREE.BoxGeometry(SCREEN_W + 0.24, 0.09, 0.09), gunmetalSteelMat);
+  screenBottomBar.position.set(0, SCREEN_TOP_Y, SCREEN_Z + 0.01);
+  screenBottomBar.visible = false;
+  group.add(screenBottomBar);
+
+  // Ceiling-mounted Tactical Projector ("Beamer") aimed directly at the drop-down screen!
+  const projectorHousing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.68), darkSteelMat);
+  projectorHousing.position.set(0, H - 0.58, -6.5);
+  projectorHousing.rotation.x = -0.52;
+  projectorHousing.updateMatrix();
+  projectorHousing.matrixAutoUpdate = false;
+  group.add(projectorHousing);
+
+  const projectorMount = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.54, 10), gunmetalSteelMat);
+  projectorMount.position.set(0, H - 0.27, -6.5);
+  projectorMount.updateMatrix();
+  projectorMount.matrixAutoUpdate = false;
+  group.add(projectorMount);
+
+  const projLensMat = new THREE.MeshStandardMaterial({
+    color: 0xd8f0ff,
+    emissive: new THREE.Color(0x90d8ff),
+    emissiveIntensity: 0.2,
+    roughness: 0.1,
+  });
+  const projLens = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.08, 16), projLensMat);
+  projLens.rotation.x = Math.PI / 2 - 0.52;
+  projLens.position.set(0, H - 0.72, -6.78);
+  projLens.updateMatrix();
+  projLens.matrixAutoUpdate = false;
+  group.add(projLens);
+
+  // Volumetric projector light cone from ceiling beamer -> drop-down screen!
+  const projBeamMat = createVolumetricBeamMaterial(0xd8ecff, 0.0);
+  const projOrigin = new THREE.Vector3(0, H - 0.72, -6.82);
+  const projTarget = new THREE.Vector3(0, SCREEN_TOP_Y - 0.06 - SCREEN_H * 0.5, SCREEN_Z);
+  const projLen = projOrigin.distanceTo(projTarget);
+  const projBeamGeo = new THREE.ConeGeometry(1.95, projLen, 20, 1, true);
+  // Orient cone so tip (apex) sits at projector lens and wide base lands on the screen (+Z for Mesh.lookAt)!
+  projBeamGeo.translate(0, -projLen * 0.5, 0);
+  projBeamGeo.rotateX(Math.PI / 2);
+  const projBeamMesh = new THREE.Mesh(projBeamGeo, projBeamMat);
+  projBeamMesh.position.copy(projOrigin);
+  projBeamMesh.lookAt(projTarget);
+  projBeamMesh.visible = false;
+  group.add(projBeamMesh);
+
   // OPENABLE NORTH ARMORED DOUBLE BLAST DOORS (recessed cleanly inside wall pocket Z = -14.22 so sliding open hides 100% cleanly!)
   const northDoorL = new THREE.Mesh(new THREE.BoxGeometry(2.12, 2.80, 0.22), darkSteelMat);
   northDoorL.position.set(-1.07, 1.40, -14.22);
@@ -1648,6 +1776,40 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
       c4Obj.position.set(-0.14, 1.36, 13.66);
       c4Obj.rotation.set(0, 0, 0);
     }
+    screenBacking.visible = active;
+    screenCanvas.visible = active;
+    screenBottomBar.visible = active;
+    projBeamMesh.visible = active;
+  };
+
+  const setBroadcastVideoTexture = (tex: THREE.VideoTexture) => {
+    screenVideoMat.map = tex;
+    screenVideoMat.needsUpdate = true;
+  };
+
+  const updateBroadcastScreen = (deployProgress: number, videoOpacity: number, projectorOn: boolean) => {
+    const p = THREE.MathUtils.clamp(deployProgress, 0, 1);
+    const visible = p > 0.005;
+    screenBacking.visible = visible;
+    screenCanvas.visible = visible;
+    screenBottomBar.visible = visible;
+
+    if (visible) {
+      screenBacking.scale.set(1, Math.max(0.001, p), 1);
+      screenCanvas.scale.set(1, Math.max(0.001, p), 1);
+      screenBottomBar.position.y = SCREEN_TOP_Y - (SCREEN_H + 0.12) * p;
+    }
+
+    const showVideo = p >= 0.96 && videoOpacity > 0.01;
+    screenVideoMesh.visible = showVideo;
+    screenVideoMat.opacity = videoOpacity;
+
+    projBeamMesh.visible = projectorOn && p >= 0.85;
+    projBeamMat.uniforms.uOpacity.value = projectorOn ? 0.055 * Math.max(0.35, videoOpacity) : 0;
+    projLensMat.emissiveIntensity = projectorOn ? 5.5 : 0.2;
+    bcLedMat.color.setHex(projectorOn ? 0x26e078 : 0xd49a1a);
+    bcLedMat.emissive.setHex(projectorOn ? 0x26e078 : 0xd49a1a);
+    bcLedMat.emissiveIntensity = projectorOn ? 4.2 : 0.6;
   };
 
   const applyQuality = (settings: GraphicsSettings, renderer: THREE.WebGLRenderer) => {
@@ -1737,5 +1899,7 @@ export function buildKillhouseLevel(scene: THREE.Scene, assets: LoadedAssets): K
     setExtractionOpen,
     setWarmupVisible,
     applyQuality,
+    setBroadcastVideoTexture,
+    updateBroadcastScreen,
   };
 }

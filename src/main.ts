@@ -21,6 +21,7 @@ import { DroneManager } from './entities/DroneManager';
 import { PlayerController } from './player/PlayerController';
 import { TrailerCutscene } from './cutscene/TrailerCutscene';
 import { HudController } from './ui/HudController';
+import { VictoryBroadcast } from './engine/VictoryBroadcast';
 
 const nextAnimFrame = (): Promise<number> => new Promise((r) => requestAnimationFrame(r));
 
@@ -111,6 +112,14 @@ async function bootstrap() {
   const optAa = document.getElementById('opt-aa') as HTMLSelectElement;
   const optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
   const optLowLatency = document.getElementById('opt-low-latency') as HTMLInputElement;
+  const linkedinPromptEl = document.getElementById('linkedin-prompt')!;
+  const liBlinkPill = document.getElementById('li-blink-pill')!;
+  const liPromptText = document.getElementById('li-prompt-text')!;
+  const liCard = document.getElementById('li-card')!;
+  const liCardTime = document.getElementById('li-card-time')!;
+  const btnCopyTime = document.getElementById('btn-copy-time') as HTMLButtonElement;
+  const btnReplayBroadcast = document.getElementById('btn-replay-broadcast') as HTMLButtonElement;
+  const btnCloseLinkedin = document.getElementById('btn-close-linkedin') as HTMLButtonElement;
 
   // Strictly lock play buttons until 100% of assets, VRAM uploads, shaders & engine spin-up complete!
   btnDeploy.disabled = true;
@@ -182,6 +191,7 @@ async function bootstrap() {
   const drones = new DroneManager(worldScene, assets, audio, vfx, level.droneHatches);
   const player = new PlayerController(audio);
   const hud = new HudController();
+  const victoryBroadcast = new VictoryBroadcast(level, audio);
 
   const postfx = new PostFXPipeline(
     renderer,
@@ -410,8 +420,86 @@ async function bootstrap() {
   let escalationWave = 1;
   let runStartTime = 0;
   let slowMoTimer = 0;
+  let linkedinCardOpen = false;
+  let lastClearTimeLabel = '0:54';
+  let lastClearShareText = 'Cleared Call of Neon!';
+  let lastBroadcastState = victoryBroadcast.state;
   const startTitleEl = document.querySelector('.start-title') as HTMLElement;
   const startSubEl = document.querySelector('.start-subtitle') as HTMLElement;
+
+  const hideLinkedInUI = () => {
+    linkedinCardOpen = false;
+    linkedinPromptEl.classList.add('hidden');
+    liBlinkPill.classList.remove('hidden');
+    liCard.classList.add('hidden');
+  };
+
+  const showLinkedInBlinkPill = () => {
+    liPromptText.innerHTML = `PRESS <kbd>L</kbd> &mdash; FOLLOW DUSTIN ON LINKEDIN &amp; SHARE YOUR TIME (${lastClearTimeLabel})`;
+    linkedinPromptEl.classList.remove('hidden');
+    if (!linkedinCardOpen) {
+      liBlinkPill.classList.remove('hidden');
+      liCard.classList.add('hidden');
+    }
+  };
+
+  const openLinkedInCard = () => {
+    if (missionStage !== 3) return;
+    linkedinCardOpen = true;
+    mouseFire = false;
+    fireClickBuffered = false;
+    mouseAim = false;
+    liCardTime.textContent = `CLEAR TIME ${lastClearTimeLabel}`;
+    btnCopyTime.textContent = `COPY TIME (${lastClearTimeLabel})`;
+    linkedinPromptEl.classList.remove('hidden');
+    liBlinkPill.classList.add('hidden');
+    liCard.classList.remove('hidden');
+    if (document.pointerLockElement === canvas) {
+      document.exitPointerLock();
+    }
+  };
+
+  const closeLinkedInCard = (reacquirePointer = true) => {
+    linkedinCardOpen = false;
+    liCard.classList.add('hidden');
+    if (missionStage === 3) {
+      liBlinkPill.classList.remove('hidden');
+      linkedinPromptEl.classList.remove('hidden');
+    } else {
+      linkedinPromptEl.classList.add('hidden');
+    }
+    if (reacquirePointer && gameStarted && !paused && startScreen.classList.contains('hidden')) {
+      requestLock(false);
+    }
+  };
+
+  victoryBroadcast.onLinkedInPromptReady = () => {
+    if (missionStage === 3) showLinkedInBlinkPill();
+  };
+  victoryBroadcast.onBroadcastEnded = () => {
+    if (missionStage === 3 && !paused && startScreen.classList.contains('hidden')) {
+      openLinkedInCard();
+    }
+  };
+
+  btnCopyTime.addEventListener('click', () => {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(lastClearShareText).catch(() => {});
+    }
+    btnCopyTime.textContent = 'COPIED ✓';
+    setTimeout(() => {
+      btnCopyTime.textContent = `COPY TIME (${lastClearTimeLabel})`;
+    }, 1800);
+  });
+
+  btnReplayBroadcast.addEventListener('click', () => {
+    closeLinkedInCard(true);
+    victoryBroadcast.replay();
+  });
+
+  btnCloseLinkedin.addEventListener('click', () => {
+    closeLinkedInCard(true);
+  });
 
   const setMissionStage = (stage: 0 | 1 | 2 | 3) => {
     missionStage = stage;
@@ -443,11 +531,15 @@ async function bootstrap() {
     const secs = String(clearSec % 60).padStart(2, '0');
     const acc = shotsFired > 0 ? Math.round((shotsHit / shotsFired) * 100) : 100;
     const rank = clearSec < 75 && acc >= 45 ? 'S' : clearSec < 120 ? 'A' : 'B';
+    lastClearTimeLabel = `${mins}:${secs}`;
+    lastClearShareText = `Cleared Call of Neon (Wave ${escalationWave}) in ${mins}:${secs} — Rank ${rank} • ${score} pts • ${acc}% accuracy!`;
     hud.showVictoryBanner(
       rank,
       `WAVE ${escalationWave} CLEARED • SCORE ${score} • ACCURACY ${acc}% • TIME ${mins}:${secs}`
     );
     hud.showScorePopup('+500 SECTOR CLEARED');
+    // 5. Schedule motorized drop-down projector screen & Dustin's creator message ~2.2s after victory!
+    victoryBroadcast.scheduleAfterVictory(2.2);
   };
 
   const triggerKiaOverlay = () => {
@@ -456,6 +548,8 @@ async function bootstrap() {
     mouseFire = false;
     fireClickBuffered = false;
     mouseAim = false;
+    victoryBroadcast.reset();
+    hideLinkedInUI();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     startTitleEl.innerHTML = `OPERATOR <span>KIA</span>`;
     startSubEl.textContent = `OVERRUN BY TALON SWARM • USE COVER [CTRL], CATWALK STAIRS & STIM [X] • SCORE ${score}`;
@@ -564,12 +658,16 @@ async function bootstrap() {
     startScreen.classList.add('hidden');
     requestLock(true);
     await audio.resume();
+    victoryBroadcast.setPaused(false);
     document.getElementById('hud')?.classList.remove('hud-hidden');
   };
 
   const startSession = async (withCutscene: boolean) => {
     if (!systemReady) return;
     paused = false;
+    victoryBroadcast.reset();
+    victoryBroadcast.preloadInBackground();
+    hideLinkedInUI();
     startTitleEl.innerHTML = `CALL OF <span>NEON</span>`;
     startSubEl.textContent = 'SECTOR 04 BREACH COMPLEX • M4A1 + STRIFE-9 SIDEARM • TACTICAL COVER & RESUPPLY';
     startScreen.classList.add('hidden');
@@ -731,6 +829,18 @@ async function bootstrap() {
       drones.clearAll();
       triggerLiveVictoryFinale();
     },
+    triggerBroadcastPreview: () => {
+      drones.clearAll();
+      triggerLiveVictoryFinale();
+      victoryBroadcast.replay();
+      showLinkedInBlinkPill();
+    },
+    openLinkedInCard: () => openLinkedInCard(),
+    getBroadcastState: () => ({
+      state: victoryBroadcast.state,
+      videoTime: victoryBroadcast.getVideoTime(),
+      linkedinCardOpen,
+    }),
     simulateWalkForward: (steps: number) => {
       for (let i = 0; i < steps; i++) {
         player.update(0.016, elapsedTime, worldCamera, level.colliders, level.walkableSurfaces, 0, false);
@@ -752,11 +862,12 @@ async function bootstrap() {
 
   document.addEventListener('pointerlockchange', () => {
     pointerLocked = document.pointerLockElement === canvas;
-    if (!pointerLocked && gameStarted && !cutscene.active && performance.now() > lockTransitionUntil) {
+    if (!pointerLocked && gameStarted && !cutscene.active && !linkedinCardOpen && performance.now() > lockTransitionUntil) {
       paused = true;
       mouseFire = false;
       fireClickBuffered = false;
       mouseAim = false;
+      victoryBroadcast.setPaused(true);
       startScreen.classList.remove('hidden');
       btnDeploy.textContent = 'RESUME LIVE COMBAT';
       btnSkipIntro.textContent = 'REPLAY 5S TRAILER';
@@ -771,6 +882,12 @@ async function bootstrap() {
 
   window.addEventListener('mousedown', (e) => {
     if (!systemReady || !gameStarted || !startScreen.classList.contains('hidden')) return;
+    // Allow clicking buttons/links inside the center-bottom LinkedIn card without firing or stealing the click!
+    if (linkedinCardOpen) {
+      if ((e.target as HTMLElement)?.closest?.('#linkedin-prompt')) return;
+      closeLinkedInCard(true);
+      return;
+    }
     if (!pointerLocked) requestLock();
     if (e.button === 0) {
       mouseFire = true;
@@ -845,9 +962,21 @@ async function bootstrap() {
         hud.showToast('STIM SHOT // +HP RESTORED', 1.3);
       }
     }
+    if (e.code === 'KeyL' && !e.repeat && missionStage === 3 && !cutscene.active) {
+      if (linkedinCardOpen) {
+        closeLinkedInCard(true);
+      } else {
+        openLinkedInCard();
+      }
+    }
+    if (e.code === 'Escape' && linkedinCardOpen) {
+      closeLinkedInCard(true);
+    }
     if (e.code === 'KeyN' && !e.repeat && missionStage === 3 && !cutscene.active) {
       escalationWave++;
       hud.hideVictoryBanner();
+      victoryBroadcast.reset();
+      hideLinkedInUI();
       level.setExtractionOpen(false);
       level.emergencyLight.color.setHex(0xff2820);
       playerHp = maxHp;
@@ -1012,9 +1141,18 @@ async function bootstrap() {
     const dt = rawDt * timeScale;
     elapsedTime += dt;
 
-    const inLiveCombat = gameStarted && !cutscene.active && startScreen.classList.contains('hidden');
+    const inLiveCombat = gameStarted && !cutscene.active && !linkedinCardOpen && startScreen.classList.contains('hidden');
 
     level.update(elapsedTime, dt);
+    if (!paused) {
+      victoryBroadcast.update(rawDt);
+      if (victoryBroadcast.state !== lastBroadcastState) {
+        if (victoryBroadcast.state === 'deploying') {
+          hud.showToast('▲ INCOMING TRANSMISSION — LOOK UP AT SECURITY OFFICE', 3.4);
+        }
+        lastBroadcastState = victoryBroadcast.state;
+      }
+    }
 
     let moveSnap = {
       sprinting: false,

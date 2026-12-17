@@ -43,6 +43,7 @@ export class AudioManager {
   private masterGain: GainNode | null = null;
   private buffers = new Map<SfxKey, AudioBuffer>();
   private ambientSource: AudioBufferSourceNode | null = null;
+  private ambientGain: GainNode | null = null;
   private activeCutsceneNodes: AudioBufferSourceNode[] = [];
   private loaded = false;
   private readonly tmpDelta = new THREE.Vector3();
@@ -101,6 +102,16 @@ export class AudioManager {
     gain.connect(this.masterGain);
     src.start();
     this.ambientSource = src;
+    this.ambientGain = gain;
+  }
+
+  /** Smoothly ducks facility ambient hum while the creator victory broadcast plays */
+  setAmbientDuck(ducked: boolean): void {
+    if (!this.ctx || !this.ambientGain) return;
+    const now = this.ctx.currentTime;
+    const target = ducked ? 0.06 : 0.34;
+    this.ambientGain.gain.cancelScheduledValues(now);
+    this.ambientGain.gain.setTargetAtTime(target, now, 0.25);
   }
 
   play(key: SfxKey, volume = 1.0, rate = 1.0, trackCutscene = false): AudioBufferSourceNode | null {

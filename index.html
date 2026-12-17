@@ -173,6 +173,34 @@
       <!-- Reload / Interact Prompt -->
       <div id="center-prompt"></div>
 
+      <!-- Post-Victory Blinking Creator LinkedIn Prompt & Clickable Action Bar (Center-Bottom Prompt Zone!) -->
+      <div id="linkedin-prompt" class="hidden">
+        <div class="li-blink-pill" id="li-blink-pill">
+          <span class="li-dot"></span>
+          <span class="li-prompt-text" id="li-prompt-text">PRESS <kbd>L</kbd> &mdash; FOLLOW DUSTIN ON LINKEDIN &amp; SHARE YOUR TIME</span>
+        </div>
+        <div class="li-card hidden" id="li-card">
+          <div class="li-card-head">
+            <span class="li-card-tag">DUSTIN WALKER // CREATOR TRANSMISSION</span>
+            <span class="li-card-time" id="li-card-time">CLEAR TIME 0:54</span>
+          </div>
+          <div class="li-card-actions">
+            <a
+              id="btn-open-linkedin"
+              class="li-btn-primary"
+              href="https://www.linkedin.com/in/dustin-walker-pro/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              FOLLOW ON LINKEDIN &#8599;
+            </a>
+            <button type="button" id="btn-copy-time" class="li-btn-secondary">COPY TIME</button>
+            <button type="button" id="btn-replay-broadcast" class="li-btn-secondary">REPLAY</button>
+            <button type="button" id="btn-close-linkedin" class="li-btn-ghost">KEEP PLAYING</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Minimal FPS Readout -->
       <div id="perf-readout"></div>
     </div>
